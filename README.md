@@ -4,7 +4,42 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
-## Update 12.3.4
+## Update 13.1
+- **New** Created a Pro Enchanters pop up system. Pop ups now queue into a window of similar size to the default blizzard wow pop up but in it's own window with the ability to cycle through pop ups to help stop one pop up from overwriting the other for potential customers and conflicts with enchant overwrites/pop up invites/other pop ups. PE Addon popups like potential customer pop up, custom requests, the new expense pop up, and delayed work order pop ups work through this system. Regular blizzard pop ups still function the normal way. Does not close on escape which is the same as blizzards own pop ups, though I might change this so that it does.
+- **New** Button on main window to open the Popup window
+- **New** Checkbox setting that allows pop ups to always show the newest one rather than sitting on the current pop up while the pop up screen is open. By default when the pop up window is open, if a new pop up from an invite is added it will be added to the end of the queue but the pop up window won't change to the new one. Turning on this setting will always force the newest potential customer pop up to display. Note that buttons that would manually change the displayed pop up such as Next, Prev, Custom Request, Expense will force the pop up to change regardless of this setting.
+- **New** Checkbox setting that allows you to force the "Thanks for the tip!" message to always be a whisper.
+- **New** Added PROFLINKALT and PROFLINKALT2 as additional message variables, if you have enchanting and another profession you can use PROFLINK and PROFLINKALT, however if you have two non-enchanting professions you use PROFLINKALT and PROFLINKALT2
+- **Changed** Settings screen has some instructions for the message variable stuff above the auto message text fields
+- **Changed** Filters now sort Player Names behind all filters when loading the list, this way when you go to modify your filters the ignored players are all together making it easier to manage.
+- **Changed** Trade buttons no longer load on the trade window when WWC is off and the main window is open. Either open the main window or enable WWC to enable the trade buttons. If you want the trade button functionality but don't want to invite players you can turn on WWC and PI at the same time.
+- **Fixed** Work orders scrolling out of frame depending on the height of the main window. When the window auto scrolls to the work orders now it should only scroll as far as needed to display it at the bottom of the frame.
+- **Fixed** Custom requests created while a work order was not open would not visually open the work order.
+- **Fixed** Few enchants had out dated stat values in the addon, updated to new stats (Minor all stats, cloak def, etc)
+
+## Update 12.6
+- **Fixed** Custom Request button works again, work order needs to already be created, works a little weird if you try to add a custom request to a non-existent work order. Will fix in the future.
+
+## Update 12.5
+- **New** Added **/peaddonchannel addonname** command and tied into the layercake addon's addon message channel, you *must* have the layercake addon for this to work and it will tie into the trade channel, can be disabled by doing /peaddonchannel layercake
+- I've set up the /peaddonchannel command in a way that I can integrate other addons into it in the future too incase a different addon that combines trade chats becomes more popular in the future but for now layercake seems to be the best I've seen.
+- LayerCake is a new addon which uses the Addon chat channel to relay other trade chats that you might not be in but other players with LayerCake are. Check it out, I think the pros outweigh the cons of installing it as far as gaining customers go https://www.curseforge.com/wow/addons/layercake
+
+## Update 12.4.1
+- **New** Added a /peadvert command so that you can make a clickable macro to send a message including PROFLINK or MAPPIN or LOCATION, usage: "/peadvert say Enchanter Here PROFLINK" or "/peadvert 2 PROFLINK Come find me at LOCATION!"
+- **Fixed** Pop up invites not sending whispers should not be fixed along side auto invite whispers
+- **Fixed and Updated** Crafting mode works again, please note that the backend of the crafting system of WoW forever has drastically changed and so now the addon needs to open the crafting window to initiate its crafts AND if you are doing *more than one craft* it needs to stay open for the duration, it will leave the window open if you are doing multiple crafts or it will close the window if you are crafting only one.
+- **Possible Fix** Lag issues on trade window open may be resolved, I've not been able to fully test it as I wasn't have the lag issue to begin with but if you were please let me know if this has fixed it.
+- **Fixed I think** Crafting Mode drop downs not showing on first game launch and having to do a /reload to make it work
+
+## Update 12.3.6
+- **Fixed** Auto invite messages not being sent out
+- **Added** Addon Compartment (button below the calendar above the minimap) now contains Pro Enchanters
+
+## Update 12.3.5
+- **Fixed** Names that contain over 20 characters were failing to work properly, extended name character limit to 25, NOT sure if this breaks anything else, let me know in discord or curseforge if you notice anything with very long named people.
+
+## Update 12.3.5
 - **Fixed** Boots - Minor Speed enchant showing 8% instead of 4%
 - **Fixed** Boots - Speed enchant missing
 

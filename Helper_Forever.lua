@@ -327,15 +327,17 @@ function PEPotentialCustomerInvite(author3, author2, msg, msgtype)
                 InviteUnitPEAddon(author2, msgtype)
                 PEPlayerInvited[author3] = msg
                 -- Add message to msg logs as well
-                PELogMsg(author3, msg, "invitemessage")
+                PELogMsg(author3, msg, msgtype)
             --end
             if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
                 PESound(ProEnchantersOptions["PotentialCustomerSound"])
             end
             --PlaySound(SOUNDKIT.MAP_PING)
         elseif ProEnchantersCharOptions["AutoInvite"] == false then
-            StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
-            PELogMsg(author3, msg, "invitemessage")
+            --StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
+            local index = PEAddToPopUpQueue("invite", author2, msg)
+            PEPopUpLoad(false, index)
+            PELogMsg(author3, msg, msgtype)
             if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
                 PESound(ProEnchantersOptions["PotentialCustomerSound"])
             end
@@ -347,15 +349,17 @@ function PEPotentialCustomerInvite(author3, author2, msg, msgtype)
                 InviteUnitPEAddon(author2, msgtype)
                 PEPlayerInvited[author3] = msg
                 -- Add message to msg logs as well
-                PELogMsg(author3, msg, "invitemessage")
+                PELogMsg(author3, msg, msgtype)
             --end
             if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
                 PESound(ProEnchantersOptions["PotentialCustomerSound"])
             end
             --PlaySound(SOUNDKIT.MAP_PING)
         elseif ProEnchantersCharOptions["AutoInvite"] == false then
-            StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
-            PELogMsg(author3, msg, "invitemessage")
+            --StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
+            local index = PEAddToPopUpQueue("invite", author2, msg)
+            PEPopUpLoad(false, index)
+            PELogMsg(author3, msg, msgtype)
             if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
                 PESound(ProEnchantersOptions["PotentialCustomerSound"])
             end
@@ -701,34 +705,77 @@ function PEItemCache(id)
 end
 
 -- Forwarded Scan to Parse entire area (like AH, but more frequent in idle)
+-- Build an inventory snapshot of tracked enchanting materials.
+-- Returns the legacy item-link-keyed table first and an itemID-keyed table second.
 function PESearchInventoryForItems()
     local availableMats = {}
     local availableMatsIds = {}
+    local itemNames = {}
+    local trackedItems = {}
+
+    -- Convert the cache into a direct lookup so bag slots do not need to
+    -- iterate over every cached material.
+    for _, idString in pairs(ProEnchantersItemCacheTable or {}) do
+        local itemID = tonumber(idString)
+        if itemID then
+            trackedItems[itemID] = true
+        end
+    end
+
     local lastBag = NUM_BAG_SLOTS + (NUM_REAGENTBAG_SLOTS or 0)
     for bag = 0, lastBag do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        local numSlots = C_Container.GetContainerNumSlots(bag)
+        for slot = 1, numSlots do
             local itemID = C_Container.GetContainerItemID(bag, slot)
-            if itemID then
-                for nickname, idString in pairs(ProEnchantersItemCacheTable) do
-                    if tostring(itemID) == idString then
-                        local info = C_Container.GetContainerItemInfo(bag, slot)
-                        if info and info.stackCount then
-                            local quantity = info.stackCount
-                            local itemName = select(2, C_Item.GetItemInfo(itemID)) or "Unknown Item"
-                            if availableMats[itemName] then
-                                availableMats[itemName] = availableMats[itemName] + quantity
-                                availableMatsIds[itemID] = availableMatsIds[itemID] + quantity
-                            else
-                                availableMats[itemName] = quantity
-                                availableMatsIds[itemID] = quantity
-                            end
-                        end
+            if itemID and trackedItems[itemID] then
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                local quantity = info and tonumber(info.stackCount)
+                if quantity and quantity > 0 then
+                    local itemLink = itemNames[itemID]
+                    if not itemLink then
+                        local itemName, cachedItemLink = C_Item.GetItemInfo(itemID)
+                        itemLink = cachedItemLink or itemName or C_Item.GetItemNameByID(itemID) or tostring(itemID)
+                        itemNames[itemID] = itemLink
                     end
+
+                    availableMats[itemLink] = (availableMats[itemLink] or 0) + quantity
+                    availableMatsIds[itemID] = (availableMatsIds[itemID] or 0) + quantity
                 end
             end
         end
     end
+
     return availableMats, availableMatsIds
+end
+
+-- Cached recipe requirements are static for the lifetime of the loaded
+-- enchant table. Keys and quantities are numeric item IDs and quantities.
+ProEnchantersReagentIDCache = ProEnchantersReagentIDCache or {}
+
+function ProEnchantersGetReagentIDs(enchantID)
+    local cached = ProEnchantersReagentIDCache[enchantID]
+    if cached then
+        return cached
+    end
+
+    local requirements = {}
+    local enchantInfo = CombinedEnchants and CombinedEnchants[enchantID]
+    if not enchantInfo or not enchantInfo.materials then
+        ProEnchantersReagentIDCache[enchantID] = requirements
+        return requirements
+    end
+
+    for _, matsReq in ipairs(enchantInfo.materials) do
+        local quantity, material = matsReq:match("(%d+)x (.+)")
+        local itemID = material and tonumber(material:match(":(%d+):"))
+        quantity = tonumber(quantity)
+        if itemID and quantity then
+            requirements[itemID] = (requirements[itemID] or 0) + quantity
+        end
+    end
+
+    ProEnchantersReagentIDCache[enchantID] = requirements
+    return requirements
 end
 
 function ProEnchantersGetMatsDiff(customerName)
@@ -753,8 +800,8 @@ function ProEnchantersGetMatsDiff(customerName)
 
             -- Create Mats Remaining table
             if useAllMats == true then
-                local allMatsAvailable = PESearchInventoryForItems()
-                for material, quantity in pairs(allMatsAvailable) do -- change this to check inventory
+                local allMatsAvailable = PETradeInventoryByLinkSnapshot or PESearchInventoryForItems()
+                for material, quantity in pairs(allMatsAvailable) do
                     matsRemaining[material] = quantity
                 end
             else
@@ -882,90 +929,114 @@ function ProEnchantersGetMatsDiff(customerName)
     end
 end
 
-function ProEnchantersGetSingleMatsDiff(customerName, enchantID)
-    local customerName = string.lower(customerName)
-    local matsNeeded = {}
-    local matsRemaining = {}
-    local matsDiff = {}
-    local matsMissingCheck = false
-    -- Assuming ProEnchantersTradeHistory[customerName] is a list (table in Lua) of items
-    if ProEnchantersTradeHistory[customerName] == nil then
-        --print("No trade history for customer:", customerName)
-        return {}, false -- Return an empty table and false if no trade history exists
+function ProEnchantersGetSingleMatsDiff(customerName, enchantID, frameInfoOverride)
+    if not customerName or not enchantID then
+        return {}, false
     end
 
-    for _, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-        if not frameInfo.Completed and frameInfo.Frame.customerName == customerName then
-            frameInfo.ItemsTradedIn = frameInfo.ItemsTradedIn or {}
+    customerName = string.lower(customerName)
+    if not ProEnchantersTradeHistory or not ProEnchantersTradeHistory[customerName] then
+        return {}, false
+    end
 
-            -- Create Mats Remaining table
-            if useAllMats == true then
-                local allMatsAvailable = PESearchInventoryForItems()
-                for material, quantity in pairs(allMatsAvailable) do -- change this to check inventory
-                    matsRemaining[material] = quantity
-                end
-            else
-                for material, quantity in pairs(frameInfo.ItemsTradedIn) do
-                    local itemId = material:match(":(%d+):")
-                    local itemName = select(2, C_Item.GetItemInfo(itemId)) or "Unknown Item"
-                    matsRemaining[itemName] = quantity
+    -- The caller that builds the trade buttons already has the matching work
+    -- order. Accept it to avoid scanning every work order for every enchant.
+    local frameInfoFound = frameInfoOverride
+    if not frameInfoFound then
+        if PETradeWorkOrderSnapshot
+            and PETradeWorkOrderSnapshot.customerName == customerName then
+            frameInfoFound = PETradeWorkOrderSnapshot.frameInfo
+        else
+            for _, frameInfo in pairs(ProEnchantersWorkOrderFrames or {}) do
+                local frameCustomer = frameInfo and frameInfo.Frame and frameInfo.Frame.customerName
+                if not frameInfo.Completed and frameCustomer
+                    and string.lower(frameCustomer) == customerName then
+                    frameInfoFound = frameInfo
+                    break
                 end
             end
+        end
+    end
 
+    if not frameInfoFound or frameInfoFound.Completed then
+        return {}, false
+    end
+
+    frameInfoFound.ItemsTradedIn = frameInfoFound.ItemsTradedIn or {}
+
+    -- Material availability is stable for the duration of one UI refresh.
+    -- Cache the base snapshot so each enchant only performs its own reagent
+    -- comparison rather than rereading all six customer trade slots.
+    local snapshotKey = customerName .. (useAllMats == true and ':inventory' or ':workorder')
+    local matsRemaining = PETradeMaterialSnapshots and PETradeMaterialSnapshots[snapshotKey]
+
+    if not matsRemaining then
+        matsRemaining = {}
+
+        if useAllMats == true then
+            if not PETradeInventorySnapshot then
+                local _, inventoryByID = PESearchInventoryForItems()
+                PETradeInventorySnapshot = inventoryByID or {}
+            end
+            for itemID, quantity in pairs(PETradeInventorySnapshot) do
+                itemID = tonumber(itemID)
+                quantity = tonumber(quantity)
+                if itemID and quantity then
+                    matsRemaining[itemID] = (matsRemaining[itemID] or 0) + quantity
+                end
+            end
+        else
+            for itemLink, quantity in pairs(frameInfoFound.ItemsTradedIn) do
+                local itemID = tonumber(tostring(itemLink):match(':(%d+):')) or tonumber(itemLink)
+                quantity = tonumber(quantity)
+                if itemID and quantity then
+                    matsRemaining[itemID] = (matsRemaining[itemID] or 0) + quantity
+                end
+            end
+        end
+
+        if not PETradeOfferedMatsSnapshot then
+            PETradeOfferedMatsSnapshot = {}
             for slot = 1, 6 do
                 local _, _, targetQuantity = GetTradeTargetItemInfo(slot)
                 local targetItemLink = GetTradeTargetItemLink(slot)
-
-                if targetItemLink ~= nil then
-                    local itemId = targetItemLink:match(":(%d+):")
-                    local itemName = select(2, C_Item.GetItemInfo(itemId)) or "Unknown Item"
-                    if matsRemaining[itemId] then
-                        local currentAmount = tonumber(matsRemaining[itemId])
-                        local newAmount = currentAmount + targetQuantity
-                        matsRemaining[itemId] = newAmount
-                    else
-                        matsRemaining[itemId] = targetQuantity
-                    end
+                local itemID = targetItemLink and tonumber(targetItemLink:match(':(%d+):'))
+                targetQuantity = tonumber(targetQuantity)
+                if itemID and targetQuantity and targetQuantity > 0 then
+                    PETradeOfferedMatsSnapshot[itemID] =
+                        (PETradeOfferedMatsSnapshot[itemID] or 0) + targetQuantity
                 end
             end
+        end
 
+        for itemID, quantity in pairs(PETradeOfferedMatsSnapshot) do
+            matsRemaining[itemID] = (matsRemaining[itemID] or 0) + quantity
+        end
 
+        PETradeMaterialSnapshots = PETradeMaterialSnapshots or {}
+        PETradeMaterialSnapshots[snapshotKey] = matsRemaining
+    end
 
-            local totalMaterials = {}
-            local count = 1
-            local materials = ProEnchants_GetReagentList(enchantID, count)
-            -- Split materials string into individual materials and sum up
-            for quantity, material in string.gmatch(materials, "(%d+)x ([^,]+)") do
-                quantity = tonumber(quantity)
-                totalMaterials[material] = (totalMaterials[material] or 0) + quantity
-            end
+    local matsDiff = {}
+    local matsMissingCheck = false
+    local requirements = ProEnchantersGetReagentIDs(enchantID)
 
-
-            -- Convert the totalMaterials table back into a string and add to matsNeeded table
-            local itemName
-            for material, quantity in pairs(totalMaterials) do
-                local itemId = material:match(":(%d+):")
-                if itemId then
-                    itemName = select(2, C_Item.GetItemInfo(itemId)) or "Unknown Item"
-                else
-                    itemName = "Unknown Item"
-                end
-                matsNeeded[itemName] = quantity
-            end
-
-            -- Do Math for Mats Diff
-            for mat, quantity in pairs(matsNeeded) do
-                local matsRemainingQuantity = matsRemaining[mat] or 0
-                if matsRemainingQuantity < quantity then
-                    local missingAmt = quantity - matsRemainingQuantity
-                    matsDiff[mat] = { q = missingAmt, r = matsRemainingQuantity }
-                    matsMissingCheck = true
-                end
-            end
-            return matsDiff, matsMissingCheck
+    for itemID, requiredQuantity in pairs(requirements) do
+        local availableQuantity = matsRemaining[itemID] or 0
+        if availableQuantity < requiredQuantity then
+            local itemName, itemLink = C_Item.GetItemInfo(itemID)
+            local materialKey = itemLink or itemName
+                or C_Item.GetItemNameByID(itemID)
+                or ('Item ' .. itemID)
+            matsDiff[materialKey] = {
+                q = requiredQuantity - availableQuantity,
+                r = availableQuantity
+            }
+            matsMissingCheck = true
         end
     end
-    return {}, false -- Return an empty table and false if no matching frameInfo found
+
+    return matsDiff, matsMissingCheck
 end
 
 function LinkMissingMats(enchantID, customerName)
@@ -982,10 +1053,14 @@ function LinkMissingMats(enchantID, customerName)
     -- Convert the totalMaterials table back into a string
     local itemcount = 1
     currentString = ""
-    for material, quantity in pairs(missingMats) do
-        local itemId = material:match(":(%d+):")
-        local material = select(2, C_Item.GetItemInfo(itemId))
-        local addition = quantity.q .. "x " .. material .. "(" .. quantity.r .. " received)"
+    for materialName, quantity in pairs(missingMats) do
+        local itemId = tostring(materialName):match(":(%d+):")
+        local material = materialName
+        if itemId then
+            local _, itemLink = C_Item.GetItemInfo(tonumber(itemId))
+            material = itemLink or C_Item.GetItemNameByID(tonumber(itemId)) or materialName
+        end
+        local addition = quantity.q .. "x " .. tostring(material) .. "(" .. quantity.r .. " received)"
         if itemcount == 6 then
             table.insert(AllMatsMissing, currentString)
             currentString = addition
@@ -1438,7 +1513,7 @@ function PETestItemInfo(input)
         end, 15) -- repeat 15 times per item ID to ensuse all item IDs are entered
 end
 
-function PETestItemCacheTimed() -- Bookmark, need to add to Cata
+function PETestItemCacheTimed()
 
     local count = 0
 
@@ -1487,11 +1562,59 @@ function PETestSlotItem(itemID)
     print(itemEquipLoc)
 end
 
+-- EnchantsName is built once from CombinedEnchants during addon startup.
+-- Keep its natural-order key list between trade refreshes instead of sorting
+-- the same table every time a customer changes a trade slot.
+local function PEGetSortedEnchantNameKeys()
+    if not PEEnchantNameSortedKeys or PEEnchantNameSortedSource ~= EnchantsName then
+        local keys = {}
+        for key in pairs(EnchantsName or {}) do
+            keys[#keys + 1] = key
+        end
+        table.sort(keys, function(a, b)
+            local numA = tonumber(tostring(a):match('%d+'))
+            local numB = tonumber(tostring(b):match('%d+'))
+            if numA and numB and numA ~= numB then
+                return numA < numB
+            end
+            return tostring(a) < tostring(b)
+        end)
+        PEEnchantNameSortedKeys = keys
+        PEEnchantNameSortedSource = EnchantsName
+    end
+    return PEEnchantNameSortedKeys
+end
+
 function ProEnchantersUpdateTradeWindowButtons(customerName)
+    -- Trade contents and inventory can change between refreshes. These caches
+    -- intentionally live for this refresh only.
+    PETradeInventorySnapshot = nil
+    PETradeInventoryByLinkSnapshot = nil
+    PETradeOfferedMatsSnapshot = nil
+    PETradeMaterialSnapshots = {}
+    PETradeWorkOrderSnapshot = nil
+
     if customerName == nil then
         return
     end
     local customerName = string.lower(customerName)
+    if useAllMats == true then
+        PETradeInventoryByLinkSnapshot, PETradeInventorySnapshot = PESearchInventoryForItems()
+        PETradeInventoryByLinkSnapshot = PETradeInventoryByLinkSnapshot or {}
+        PETradeInventorySnapshot = PETradeInventorySnapshot or {}
+    end
+
+    local enchantMatsCache = {}
+    local function getCachedMatsDiff(enchantID, frameInfo)
+        local cached = enchantMatsCache[enchantID]
+        if cached then
+            return cached.diff, cached.missing
+        end
+        local diff, missing = ProEnchantersGetSingleMatsDiff(customerName, enchantID)
+        enchantMatsCache[enchantID] = { diff = diff, missing = missing }
+        return diff, missing
+    end
+
     ProEnchantersUpdateTradeWindowText(customerName)
     local SlotTypeInput = ""
     local tItemLink = GetTradeTargetItemLink(7)
@@ -1603,24 +1726,13 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
                     print("updating slot specific trade buttons for " .. customerName)
                 end
 
-                local function alphanumericSort(a, b)
-                    -- Extract number from the string
-                    local numA = tonumber(a:match("%d+"))
-                    local numB = tonumber(b:match("%d+"))
-
-                    if numA and numB then -- If both strings have numbers, then compare numerically
-                        return numA < numB
-                    else
-                        return a < b -- If one or both strings don't have numbers, sort lexicographically
-                    end
+                local keys = PEGetSortedEnchantNameKeys()
+                if not PETradeWorkOrderSnapshot then
+                    PETradeWorkOrderSnapshot = {
+                        customerName = customerName,
+                        frameInfo = frameInfo
+                    }
                 end
-
-                -- Get and sort the keys
-                local keys = {}
-                for k in pairs(EnchantsName) do
-                    table.insert(keys, k)
-                end
-                table.sort(keys, alphanumericSort) -- Sorts the keys in natural alphanumeric order
 
                 for _, enchantID in ipairs(frameInfo.Enchants) do
                     if ProEnchantersCharOptions.filters[enchantID] == true then
@@ -1645,7 +1757,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
 
                             -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                             local matsDiff = {}
-                            local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, enchantID)
+                            local matsDiff, matsMissingCheck = getCachedMatsDiff(enchantID, frameInfo)
                             if matsMissingCheck ~= true then
                                 if ProEnchantersOptions["DebugLevel"] == 66 then
                                     print(enchantName .. " mats available, setting button to available")
@@ -1653,7 +1765,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
                                 if ProEnchantersCharOptions.filters[key] == true then
                                     -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                                     local matsDiff = {}
-                                    local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
+                                    local matsDiff, matsMissingCheck = getCachedMatsDiff(key, frameInfo)
                                     local buttonName = key .. "cusbuttonactive"
                                     local buttonNameBg = key .. "cusbuttonactivebg"
                                     if matsMissingCheck ~= true then
@@ -1704,7 +1816,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
 
                             -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                             local matsDiff = {}
-                            local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, enchantID)
+                            local matsDiff, matsMissingCheck = getCachedMatsDiff(enchantID, frameInfo)
                             if matsMissingCheck == true then
                                 if ProEnchantersOptions["DebugLevel"] == 66 then
                                     print(enchantName .. " mats missing, setting button to announce")
@@ -1712,7 +1824,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
                                 if ProEnchantersCharOptions.filters[key] == true then
                                     -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                                     local matsDiff = {}
-                                    local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
+                                    local matsDiff, matsMissingCheck = getCachedMatsDiff(key, frameInfo)
                                     local buttonName = key .. "cusbuttondisabled"
                                     local buttonNameBg1 = key .. "cusbuttondisabledbg1"
                                     local buttonNameBg2 = key .. "cusbuttondisabledbg2"
@@ -1811,7 +1923,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
 
                             -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                             local matsDiff = {}
-                            local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
+                            local matsDiff, matsMissingCheck = getCachedMatsDiff(key, frameInfo)
                             local buttonName = key .. "buttonactive"
                             local buttonNameBg = key .. "buttonactivebg"
                             if matsMissingCheck ~= true then
@@ -1850,7 +1962,7 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
                         if string.find(enchantName, slotType, 1, true) then
                             -- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
                             local matsDiff = {}
-                            local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
+                            local matsDiff, matsMissingCheck = getCachedMatsDiff(key, frameInfo)
                             local buttonName = key .. "buttondisabled"
                             local buttonNameBg1 = key .. "buttondisabledbg1"
                             local buttonNameBg2 = key .. "buttondisabledbg2"
@@ -1914,6 +2026,12 @@ function ProEnchantersUpdateTradeWindowButtons(customerName)
             end
         end
     end
+
+    PETradeInventorySnapshot = nil
+    PETradeInventoryByLinkSnapshot = nil
+    PETradeOfferedMatsSnapshot = nil
+    PETradeMaterialSnapshots = nil
+    PETradeWorkOrderSnapshot = nil
 end
 
 function ProEnchantersUpdateTradeWindowText(customerName)
@@ -2350,6 +2468,7 @@ function UpdateTradeHistory(customerName)
 end
 
 function UpdateGoldTraded()
+
     if PEGoldTraded < 0 then
         local deficitAmount = -PEGoldTraded
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetText("Gold Traded: -" .. GetMoneyString(deficitAmount))
@@ -2470,7 +2589,7 @@ function PEdoTrade()
                 if ProEnchantersSessionLog[customerName] == nil then --ProEnchantersSessionLog
                     ProEnchantersSessionLog[customerName] = {}
                 end
-                table.insert(ProEnchantersLog[customerName], TargetMoney) -- Add new line to add to a temporary table for current session as well -- Bookmark -- add to Helper_Cata, check text added in main window
+                table.insert(ProEnchantersLog[customerName], TargetMoney) -- Add new line to add to a temporary table for current session as well -- add to Helper_Cata, check text added in main window
                 table.insert(ProEnchantersSessionLog[customerName], TargetMoney)
                 if ProEnchantersOptions["TipMsg"] then
                     local tip = ""
@@ -2507,7 +2626,9 @@ function PEdoTrade()
                     if tipMsg == "" then
                         --print(PEtradeWho .. " tipped " .. tip)
                     else
-                        if CheckIfPartyMember(PEtradeWho) == true then
+                        if ProEnchantersOptions["AlwaysWhisperThanks"] == true then
+                            SendChatMessage(newTipMsg2, "WHISPER", nil, PEtradeWho)
+                        elseif CheckIfPartyMember(PEtradeWho) == true then
                             SendChatMessage(newTipMsg2, IsInRaid() and "RAID" or "PARTY")
                         else
                             SendChatMessage(newTipMsg2, "WHISPER", nil, PEtradeWho)
@@ -2942,12 +3063,24 @@ function PEGetSpellName(id) -- Getting Localized Names
     return name
 end
 
+function PEGetSkillName(id) -- Getting Localized Names
+    local name = C_TradeSkillUI.GetProfessionInfoBySkillLineID(id).professionName
+    if ProEnchantersOptions["DebugLevel"] == 8 then
+        if name ~= nil then
+            print(name .. " found for spell name")
+        else
+            print("spell not found")
+        end
+    end
+    return name
+end
+
 function PECreateLocaleProfessionsTable()
 	local professions = {}
 	for i = 1, #PEProfessionsOrder do
 		local key = PEProfessionsOrder[i]
 		local profData = PEProfessionsCombined[key]
-		local profLocalizedName = PEGetSpellName(profData.profSpellId)
+		local profLocalizedName = PEGetSkillName(profData.profSpellId)
         if profLocalizedName ~= nil then
             professions[profLocalizedName] = {}
             professions[profLocalizedName]["LocalizedNames"] = {}
@@ -2957,7 +3090,7 @@ function PECreateLocaleProfessionsTable()
         end
 	
 		for craftIndex = 1, #profData.craftIds do
-			local spellLocalizedName = PEGetSpellName(profData.craftIds[craftIndex])
+			local spellLocalizedName = PEGetSkillName(profData.craftIds[craftIndex])
             if spellLocalizedName ~= nil then
                 if profLocalizedName ~= spellLocalizedName then
                     table.insert(professions[profLocalizedName]["LocalizedNames"], spellLocalizedName)
@@ -3220,7 +3353,7 @@ end
 function PECreateCombinedEnchantsAll()
     local key = PEProfessionsOrder[1]
     local profData = PEProfessionsCombined[key]
-    local profLocalizedName = PEGetSpellName(profData.profSpellId)
+    local profLocalizedName = PEGetSkillName(profData.profSpellId)
     for i = 1, 50 do --#profData.craftIds do
         print(tostring((profData.craftIds[i])))
         PECreateCombinedEnchants(profData.craftIds[i])
@@ -3787,4 +3920,566 @@ end
 		return messageboxtext
 	end
 
-	
+
+-- ---------------------------------------------------------------------------
+-- Addon Compartment (globals named in the .toc)
+-- ---------------------------------------------------------------------------
+local function PEBuildTooltipLines()
+	GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine("|cFFFFFFFFLeftclick:|r |cFFFFFF00Open|r")
+	local autoInviteColor = ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00" or "|cFFFF0000"
+	GameTooltip:AddLine("|cFFFFFFFFShift+Leftclick:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
+	local pauseInviteColor = ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00" or "|cFFFF0000"
+	GameTooltip:AddLine("|cFFFFFFFFAlt+Leftclick:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
+	local workClosedColor = ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00" or "|cFFFF0000"
+	GameTooltip:AddLine("|cFFFFFFFFRightclick:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
+	GameTooltip:AddLine("|cFFFFFFFFShift-Rightclick:|r |cFFFFFF00Reset Frame Pos and Size|r")
+	GameTooltip:AddLine("|cFFFFFFFFCtrl-Leftclick:|r |cFFFFFF00Hide/Show Minimap Button|r")
+end
+
+-- Only redraws if a tooltip is currently showing (e.g. the minimap button's tooltip)
+local function PERefreshTooltip()
+	if GameTooltip:IsShown() then
+		GameTooltip:ClearLines()
+		PEBuildTooltipLines()
+		GameTooltip:Show()
+	end
+end
+
+function PEHandleIconClick(buttonName)
+	local addon = LibStub("AceAddon-3.0"):GetAddon("ProEnchanters", true)
+	local icon = LibStub("LibDBIcon-1.0", true)
+	if buttonName == "LeftButton" then
+		if IsControlKeyDown() then
+			if addon and addon.db then
+				-- Toggle based on the saved setting, not the checkbox frame
+				local nowHidden = not addon.db.profile.minimap.hide
+				addon.db.profile.minimap.hide = nowHidden
+				if icon then
+					if nowHidden then
+						icon:Hide("ProEnchanters")
+					else
+						icon:Show("ProEnchanters")
+					end
+				end
+				if ProEnchantersSettingsFrame and ProEnchantersSettingsFrame.ShowMinimapButton then
+					ProEnchantersSettingsFrame.ShowMinimapButton:SetChecked(not nowHidden)
+				end
+				print("|cFF800080ProEnchanters|r: Minimap button " ..
+					(nowHidden and "|cFFFF0000hidden|r" or "|cFF00FF00shown|r"))
+			end
+		elseif IsAltKeyDown() then
+			ProEnchantersCharOptions["PauseInvites"] = not ProEnchantersCharOptions["PauseInvites"]
+			print("|cFF800080ProEnchanters|r: \"Pause Invites\" is now " ..
+				(ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00enabled|r" or "|cFFFF0000disabled|r"))
+			PERefreshTooltip()
+			-- Update the checkbox state
+			if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.PauseInviteCheckbox then
+				ProEnchantersWorkOrderFrame.PauseInviteCheckbox:SetChecked(ProEnchantersCharOptions["PauseInvites"])
+			end
+		elseif IsShiftKeyDown() then
+			ProEnchantersCharOptions["AutoInvite"] = not ProEnchantersCharOptions["AutoInvite"]
+			AutoInvite = ProEnchantersCharOptions["AutoInvite"]
+			print("|cFF800080ProEnchanters|r: \"Auto Invite\" is now " ..
+				(ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00enabled|r" or "|cFFFF0000disabled|r"))
+			PERefreshTooltip()
+			-- Update the checkbox state
+			if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.AutoInviteCheckbox then
+				ProEnchantersWorkOrderFrame.AutoInviteCheckbox:SetChecked(ProEnchantersCharOptions["AutoInvite"])
+			end
+		elseif ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsShown() then
+			ProEnchantersWorkOrderFrame:Hide()
+			if ProEnchantersWorkOrderEnchantsFrame then
+				ProEnchantersWorkOrderEnchantsFrame:Hide()
+			end
+		elseif ProEnchantersWorkOrderFrame then
+			ProEnchantersWorkOrderFrame:Show()
+			if ProEnchantersWorkOrderEnchantsFrame then
+				ProEnchantersWorkOrderEnchantsFrame:Show()
+			end
+			--ResetFrames()
+		end
+	elseif buttonName == "RightButton" then
+		if IsShiftKeyDown() then
+			-- Reset frame position and size
+			if ProEnchantersWorkOrderFrame then
+				ProEnchantersWorkOrderFrame:ClearAllPoints()
+				ProEnchantersWorkOrderFrame:SetPoint("CENTER", UIParent, "CENTER")
+				ProEnchantersWorkOrderFrame:SetSize(455, 630) -- Set to default size
+			end
+			if ProEnchantersWorkOrderEnchantsFrame and ProEnchantersWorkOrderFrame then
+				ProEnchantersWorkOrderEnchantsFrame:ClearAllPoints()
+				ProEnchantersWorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
+				ProEnchantersWorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
+			end
+			print("|cFF800080ProEnchanters|r: Frame position and size have been reset.")
+		else
+			ProEnchantersCharOptions["WorkWhileClosed"] = not ProEnchantersCharOptions["WorkWhileClosed"]
+			print("|cFF800080ProEnchanters|r: \"Work while closed\" is now " ..
+				(ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00enabled|r" or "|cFFFF0000disabled|r"))
+			PERefreshTooltip()
+			-- Update the checkbox states
+			if ProEnchantersSettingsFrame and ProEnchantersSettingsFrame.WorkWhileClosedCheckbox then
+				ProEnchantersSettingsFrame.WorkWhileClosedCheckbox:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
+			end
+			if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.WWCCheckbox then
+				ProEnchantersWorkOrderFrame.WWCCheckbox:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
+			end
+		end
+	end
+end
+
+local function PEShowTooltip(owner, anchor)
+	GameTooltip:SetOwner(owner or AddonCompartmentFrame, anchor or "ANCHOR_LEFT")
+	PEBuildTooltipLines()
+	GameTooltip:Show()
+end
+
+_G["PE_OnAddonCompartmentClick"] = function(addonName, buttonName, menuButtonFrame)
+	PEHandleIconClick(buttonName)
+end
+
+_G["PE_OnAddonCompartmentEnter"] = function(addonName, menuButtonFrame)
+	PEShowTooltip(menuButtonFrame, "ANCHOR_LEFT")
+end
+
+_G["PE_OnAddonCompartmentLeave"] = function(addonName, menuButtonFrame)
+	GameTooltip:Hide()
+end
+
+-- PE Advertisement assist
+
+local PEADVERT_CHAT_TYPES = {
+	say   = "SAY",
+	yell  = "YELL",
+	guild = "GUILD",
+	party = "PARTY",
+	raid  = "RAID",
+}
+
+local function PEAdvertUsage()
+	print("|cFF800080ProEnchanters|r: Usage: /peadvert <channel number|say|yell|guild|party|raid> <message>")
+	print("Example: /peadvert 2 Enchanter LFW PROFLINK tips appreciated!")
+end
+
+SLASH_PEADVERT1 = "/peadvert"
+SlashCmdList["PEADVERT"] = function(msg)
+	msg = strtrim(msg or "")
+	local target, rest = msg:match("^(%S+)%s*(.*)$")
+	if not target or rest == "" then
+		PEAdvertUsage()
+		return
+	end
+
+	local chatType, channelTarget
+	local channelNum = tonumber(target)
+	if channelNum then
+		local id = GetChannelName(channelNum)
+		if not id or id == 0 then
+			print("|cFF800080ProEnchanters|r: You are not in a channel numbered " .. channelNum .. ".")
+			return
+		end
+		chatType, channelTarget = "CHANNEL", channelNum
+	else
+		chatType = PEADVERT_CHAT_TYPES[target:lower()]
+		if not chatType then
+			PEAdvertUsage()
+			return
+		end
+	end
+
+	local text = PEExpandMessageVariables(rest)
+	if type(text) ~= "string" then
+		return
+	end
+	text = strtrim(text):gsub("%s+", " ")
+
+	if text == "" then
+		return
+	end
+	if #text > 255 then
+		print("|cFF800080ProEnchanters|r: Message is " .. #text .. " characters after expansion (limit 255). Shorten it and try again.")
+		return
+	end
+
+	SendChatMessage(text, chatType, nil, channelTarget)
+end
+
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+-- Pro Enchanters Specific Popups
+
+SLASH_PEPOPUPS1 = "/pepopups"
+SlashCmdList["PEPOPUPS"] = function(msg)
+
+    if msg == "force" then
+        PEPopupShowHandler(true)
+        return
+    end
+
+	PEPopupShowHandler()
+end
+
+function PEPopupShowHandler(force)
+
+    if force == true then
+        if ProEnchantersPopupFrame:IsShown() then
+            ProEnchantersPopupFrame:Hide()
+            return "hide"
+        else
+            ProEnchantersPopupFrame:Show()
+            return "show"
+        end
+    end
+
+    if #ProEnchantersPopupLog > 0 then
+        ProEnchantersPopupFrame:Show()
+        return "show"
+    else
+        if ProEnchantersPopupFrame:IsShown() then
+            ProEnchantersPopupFrame:Hide()
+            return "hide"
+        else
+            ProEnchantersPopupFrame:Show()
+            return "show"
+        end
+    end
+end
+
+function PEChangePopUpBody(popupType, index)
+
+    -- Set Queue Amount
+    ProEnchantersPopupFrame.queueAmt:SetText(#ProEnchantersPopupLog)
+
+    -- Set top number for popup
+    if index and index > 0 then
+        ProEnchantersPopupFrame.popupNumber:SetText(tostring(index))
+    else
+        ProEnchantersPopupFrame.popupNumber:SetText("0")
+    end
+
+    if popupType == "invite" then
+    -- Hides All non Pop up body items that are not related to the invites
+        ProEnchantersPopupFrame.popupName:SetText("Potential Customer - Pro Enchanters")
+        ProEnchantersPopupFrame.NoPopupsText:Hide()
+        ProEnchantersPopupFrame.HideInvFrames("Show")
+        ProEnchantersPopupFrame.HideCusReqFrames()
+        ProEnchantersPopupFrame.HideDelayedWOFrames()
+        ProEnchantersPopupFrame.HideExpenseFrames()
+        ProEnchantersPopupFrame.ChangeButtonFrames(popupType)
+
+    elseif popupType == "cusreq" then
+        ProEnchantersPopupFrame.popupName:SetText("Add Custom Request - Pro Enchanters")
+        ProEnchantersPopupFrame.popupNumber:SetText(tostring(index))
+        ProEnchantersPopupFrame.customerNameCusReq:SetText(CapFirstLetter(ProEnchantersPopupLog[index].name))
+        ProEnchantersPopupFrame.NoPopupsText:Hide()
+        ProEnchantersPopupFrame.HideInvFrames()
+        ProEnchantersPopupFrame.HideCusReqFrames("Show")
+        ProEnchantersPopupFrame.HideDelayedWOFrames()
+        ProEnchantersPopupFrame.HideExpenseFrames()
+        ProEnchantersPopupFrame.ChangeButtonFrames(popupType)
+        ProEnchantersPopupFrame.PopupResetSize()
+
+    elseif popupType == "delayedwo" then
+        ProEnchantersPopupFrame.popupName:SetText("Delayed Work Order - Pro Enchanters")
+        ProEnchantersPopupFrame.popupNumber:SetText(tostring(index))
+        ProEnchantersPopupFrame.playerForDelayedWO:SetText(CapFirstLetter(ProEnchantersPopupLog[index].name))
+        ProEnchantersPopupFrame.NoPopupsText:Hide()
+        ProEnchantersPopupFrame.HideInvFrames()
+        ProEnchantersPopupFrame.HideCusReqFrames()
+        ProEnchantersPopupFrame.HideDelayedWOFrames("Show")
+        ProEnchantersPopupFrame.HideExpenseFrames()
+        ProEnchantersPopupFrame.ChangeButtonFrames(popupType)
+        ProEnchantersPopupFrame.PopupResetSize()
+
+    elseif popupType == "expense" then
+        ProEnchantersPopupFrame.popupName:SetText("Add Expense - Pro Enchanters")
+        ProEnchantersPopupFrame.popupNumber:SetText(tostring(index))
+        ProEnchantersPopupFrame.customerNameExpense:SetText(CapFirstLetter(ProEnchantersPopupLog[index].name))
+        ProEnchantersPopupFrame.NoPopupsText:Hide()
+        ProEnchantersPopupFrame.HideInvFrames()
+        ProEnchantersPopupFrame.HideCusReqFrames()
+        ProEnchantersPopupFrame.HideDelayedWOFrames()
+        ProEnchantersPopupFrame.HideExpenseFrames("Show")
+        ProEnchantersPopupFrame.ChangeButtonFrames(popupType)
+        ProEnchantersPopupFrame.PopupResetSize()
+
+    else
+        ProEnchantersPopupFrame.popupName:SetText("No Popups - Pro Enchanters")
+        ProEnchantersPopupFrame.NoPopupsText:Show()
+        ProEnchantersPopupFrame.HideInvFrames()
+        ProEnchantersPopupFrame.HideCusReqFrames()
+        ProEnchantersPopupFrame.HideDelayedWOFrames()
+        ProEnchantersPopupFrame.HideExpenseFrames()
+        ProEnchantersPopupFrame.ChangeButtonFrames()
+        ProEnchantersPopupFrame.PopupResetSize()
+    end
+    PEPopupShowHandler()
+end
+
+function PEPopupButtonHandler(index, button)
+    
+    local popupType = ProEnchantersPopupLog[index].type
+    local uppername = ProEnchantersPopupLog[index].name --author2
+    local lowername = string.lower(uppername) --playerName
+    local msg
+
+    if ProEnchantersPopupLog[index].msg then
+        msg = ProEnchantersPopupLog[index].msg
+    end
+
+    if popupType == "invite" then
+        if button == 1 then
+            if ProEnchantersOptions["DebugLevel"] == 50 then
+                print("Pop up lowername: " .. lowername) -- lowercase
+                print("Pop up uppername: " .. uppername) -- Regular
+            end
+            local nametrim = string.gsub(uppername, "%-.*", "")
+            local invType = "invitemessage"
+            -- AddonInvite = true
+            PEPlayerInvited[lowername] = msg
+            -- Add message to msg logs as well
+            if ProEnchantersOptions["PopUpWhispersOnly"] == true then
+                local autoInvMsg = AutoInviteMsg
+                local autoInvMsg2 = string.gsub(autoInvMsg, "CUSTOMER", lowername)
+                if CheckRecentlyWhispered(lowername) ~= true then -- proceed with sending message
+                    ProEnchantersOptions["recentwhispers"][lowername]=GetTime()
+                    AddWhisperCount()
+                    if GetWhisperCount() > 60 then
+                        WarnWhisperCounter()
+                    end
+                    -- proceed with whisper strings
+                    SendChatMessage(autoInvMsg2, "WHISPER", nil, lowername)
+                    AddToAddonInvited(lowername, "msgsent")
+                end
+            else
+                InviteUnitPEAddon(uppername, invType)
+                -- Add message to msg logs as well
+                PELogMsg(uppername, msg, "invitemessage")
+            end
+            PERemoveFromPopUpQueue(index)
+		
+        elseif button == 2 then -- cancel
+            PERemoveFromPopUpQueue(index)
+
+        elseif button == 3 then -- ignore
+            print("Temporarily Ignoring " .. uppername)
+            AddToTempIgnored(uppername)
+            PERemoveFromPopUpQueue(index)
+        end
+
+    elseif popupType == "cusreq" then
+        if button == 1 then
+            local cusreq = (ProEnchantersPopupFrame.customRequestEditBox:GetText())
+            local cusName = string.lower(ProEnchantersPopupLog[index].name)
+            local cusreqHyperlink = "|cFFF5F5F5|Haddon:ProEnchanters:" ..
+                "cusreq" .. ":" .. cusreq .. ":" .. cusName .. ":1234|h" .. cusreq .. "|h|r"
+            CreateCusWorkOrder(cusName)
+            AddTradeLine(cusName, MEDIUMSPRINGGREEN .. "Custom Request: " .. ColorClose .. cusreqHyperlink)
+            -- clear the boxes so the next popup starts empty
+            ProEnchantersPopupFrame.customRequestEditBox:SetText("")
+            PERemoveFromPopUpQueue(index)
+        elseif button == 3 then
+            PERemoveFromPopUpQueue(index)
+        end
+
+    elseif popupType == "expense" then -- Bookmark
+        if button == 1 then -- Expense
+            local cusName = string.lower(ProEnchantersPopupLog[index].name)
+
+            -- empty or non-numeric boxes count as 0
+            local goldAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxG:GetText()) or 0
+            local silverAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxS:GetText()) or 0
+            local copperAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxC:GetText()) or 0
+
+            -- everything in copper: 1g = 10000c, 1s = 100c
+            local totalAmt = goldAmt * 10000 + silverAmt * 100 + copperAmt
+
+            -- clear the boxes so the next popup starts empty
+            ProEnchantersPopupFrame.expenseEditBoxG:SetText("")
+            ProEnchantersPopupFrame.expenseEditBoxS:SetText("")
+            ProEnchantersPopupFrame.expenseEditBoxC:SetText("")
+
+            if totalAmt == 0 then
+                PERemoveFromPopUpQueue(index)
+                return
+            end
+
+            -- Add to Gold Log, Work Order, and remove pop up
+            if ProEnchantersLog[cusName] == nil then
+                ProEnchantersLog[cusName] = {}
+            end
+            if ProEnchantersSessionLog[cusName] == nil then
+                ProEnchantersSessionLog[cusName] = {}
+            end
+            table.insert(ProEnchantersLog[cusName], -totalAmt)
+            table.insert(ProEnchantersSessionLog[cusName], -totalAmt)
+            CreateCusWorkOrder(cusName)
+            AddTradeLine(cusName, YELLOW .. "EXPENSE: " .. ColorClose .. "-" .. PEGetCoinText(totalAmt))
+            UpdateTradeHistory(cusName)
+            PEGoldTraded = PEGoldTraded - totalAmt
+            UpdateGoldTraded()
+            PERemoveFromPopUpQueue(index)
+
+        elseif button == 2 then -- Add
+            local cusName = string.lower(ProEnchantersPopupLog[index].name)
+
+            -- empty or non-numeric boxes count as 0
+            local goldAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxG:GetText()) or 0
+            local silverAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxS:GetText()) or 0
+            local copperAmt = tonumber(ProEnchantersPopupFrame.expenseEditBoxC:GetText()) or 0
+
+            -- everything in copper: 1g = 10000c, 1s = 100c
+            local totalAmt = goldAmt * 10000 + silverAmt * 100 + copperAmt
+
+            -- clear the boxes so the next popup starts empty
+            ProEnchantersPopupFrame.expenseEditBoxG:SetText("")
+            ProEnchantersPopupFrame.expenseEditBoxS:SetText("")
+            ProEnchantersPopupFrame.expenseEditBoxC:SetText("")
+
+            if totalAmt == 0 then
+                PERemoveFromPopUpQueue(index)
+                return
+            end
+
+            -- Add to Gold Log, Work Order, and remove pop up
+            if ProEnchantersLog[cusName] == nil then
+                ProEnchantersLog[cusName] = {}
+            end
+            if ProEnchantersSessionLog[cusName] == nil then
+                ProEnchantersSessionLog[cusName] = {}
+            end
+            table.insert(ProEnchantersLog[cusName], totalAmt)
+            table.insert(ProEnchantersSessionLog[cusName], totalAmt)
+            CreateCusWorkOrder(cusName)
+            AddTradeLine(cusName, YELLOW .. "IN: " .. ColorClose .. PEGetCoinText(totalAmt))
+            UpdateTradeHistory(cusName)
+            PEGoldTraded = PEGoldTraded + totalAmt
+            UpdateGoldTraded()
+            PERemoveFromPopUpQueue(index)
+
+        elseif button == 3 then
+            PERemoveFromPopUpQueue(index)
+        end
+
+    elseif popupType == "delayedwo" then
+        if button == 1 then
+            local playerName = string.lower(ProEnchantersPopupFrame.playerForDelayedWO:GetText()) -- lowercase
+		    PEDelayedWorkOrder(playerName)
+            PERemoveFromPopUpQueue(index)
+        elseif button == 3 then
+            PERemoveFromPopUpQueue(index)
+        end
+    end
+
+end
+
+function PEPopUpInviteHandler(index)
+
+    local playerName = CapFirstLetter(ProEnchantersPopupLog[index].name)
+    local msg = ProEnchantersPopupLog[index].msg
+    local popupType = ProEnchantersPopupLog[index].type
+
+    -- Show/Hide the Popup Fields in the body and set text for Invite
+    PEChangePopUpBody(popupType,index)
+    ProEnchantersPopupFrame.SetPopUpInvMsg(msg)
+    ProEnchantersPopupFrame.playerToInvite:SetText(playerName)
+
+end
+
+function PEPopUpLoad(force, index)
+
+    -- pop up window OnShow calls this
+    local popupType
+    
+    if index == "duplicate" then
+        return
+    end
+
+    if #ProEnchantersPopupLog == 0 then
+            PEChangePopUpBody()
+        return
+    else
+        popupType = ProEnchantersPopupLog[index].type
+    end
+
+    if ProEnchantersOptions["AlwaysNewestPopup"] == false then
+        if ProEnchantersPopupFrame:IsShown() then -- This breaks the next/prev buttons too, need to fix
+            if force ~= true then
+                return
+            end
+        end
+    end
+
+    if popupType == "invite" then
+        PEPopUpInviteHandler(index)
+    else
+        PEChangePopUpBody(popupType,index)
+    end
+end
+
+function PERemoveFromPopUpQueue(index)
+    table.remove(ProEnchantersPopupLog, index)
+    if #ProEnchantersPopupLog >= index then
+        PEPopUpLoad(true, index)
+    elseif #ProEnchantersPopupLog == 0 then
+        PEChangePopUpBody()
+    elseif #ProEnchantersPopupLog < index then
+        PEPopUpLoad(true, index - 1)
+    end
+    -- Get current pop ups index# and remove with table.remove(ProEnchantersPopupLog[index])
+    -- Check if pop up window is open, set it to the new index of the same if it exists. Call PEPopUpLoad(index) ?
+    -- This way if a player has 4 pop ups in queue, skips the first one and goes to the second one, does the second pop up and it gets removed, loads the NEW second one so it continues from where it was when the first one was skipped
+end
+
+function PEAddToPopUpQueue(popupType,name,msg)
+    --[[ Example Table
+    ProEnchantersPopupLog ={
+        {
+            type = "invite",
+            name = "Player Name1",
+            msg = "msg for enchanting"
+        },
+        {
+            type = "expense",
+            name = "Player Name2"
+        },
+        {
+            type = "cusreq",
+            name = "Player Name3"
+        },
+        {
+            type = "delayedwo",
+            name = "Player Name4"
+        },
+    }]]
+    -- Check before adding duplicate
+    for i, t in ipairs(ProEnchantersPopupLog) do
+        local existingname = t.name
+        local existingpopupType = t.type
+        if existingname == name then
+            if existingpopupType == popupType then
+                if popupType == "invite" then
+                    local existingmsg = t.msg
+                    if existingmsg == msg then
+                        print("Duplicate Popup avoided")
+                        return "duplicate"
+                    end
+                else
+                    print("Duplicate Popup avoided")
+                    return "duplicate"
+                end
+            end
+        end     
+    end
+
+    if msg then
+        table.insert(ProEnchantersPopupLog,{type=popupType,name=name,msg=msg})
+    else
+        table.insert(ProEnchantersPopupLog,{type=popupType,name=name})
+    end
+    if ProEnchantersPopupFrame then
+       ProEnchantersPopupFrame.queueAmt:SetText(#ProEnchantersPopupLog)
+    end
+    return #ProEnchantersPopupLog
+end

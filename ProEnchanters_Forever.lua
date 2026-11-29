@@ -3,10 +3,11 @@
 local print = PEPrint or print
 
 -- First Initilizations
-local version = "v12.3"
+local version = "v13.1"
 ProEnchantersOptions = ProEnchantersOptions or {}
 ProEnchantersCharOptions = ProEnchantersCharOptions or {}
 ProEnchantersLog = ProEnchantersLog or {}
+ProEnchantersPopupLog = ProEnchantersPopupLog or {}
 ProEnchantersSessionLog = ProEnchantersSessionLog or {}
 ProEnchantersTradeHistory = ProEnchantersTradeHistory or {}
 ProEnchantersOptions.filters = ProEnchantersOptions.filters or {}
@@ -592,7 +593,7 @@ StaticPopupDialogs["INVITE_PLAYER_POPUP"] = {
 			print("Pop up author2: " .. author2)
 		end
 		local nametrim = string.gsub(author2, "%-.*", "")
-		local invType = "customerinvite"
+		local invType = "invitemessage"
 		-- AddonInvite = true
 		PEPlayerInvited[playerName] = msg
 		-- Add message to msg logs as well
@@ -635,11 +636,11 @@ StaticPopupDialogs["CUS_REQ_POPUP"] = {
 	button1 = ACCEPT,
 	button2 = CANCEL,
 	OnShow = function(self)
-		self.editBox:SetText("")
-		self.editBox:SetFocus()
+		self.EditBox:SetText("")
+		self.EditBox:SetFocus()
 	end,
 	OnAccept = function(self)
-		local cusreq = (self.editBox:GetText())
+		local cusreq = (self.EditBox:GetText())
 		local cusName = string.lower(ProEnchantersCustomerNameEditBox:GetText())
 		local cusreqHyperlink = "|cFFF5F5F5|Haddon:ProEnchanters:" ..
 			"cusreq" .. ":" .. cusreq .. ":" .. cusName .. ":1234|h" .. cusreq .. "|h|r"
@@ -659,10 +660,12 @@ StaticPopupDialogs["CUS_REQ_POPUP"] = {
 
 
 local function WorkOrderPopup(playerName)
-	StaticPopup_Show("CREATE_WORKORDER_POPUP", playerName).data = playerName
+	--StaticPopup_Show("CREATE_WORKORDER_POPUP", playerName).data = playerName
+	local index = PEAddToPopUpQueue("delayedwo",playerName)
+    PEPopUpLoad(false, index)
 end
 
-local function DelayedWorkOrder(playerName)
+function PEDelayedWorkOrder(playerName)
 	local capPlayerName = CapFirstLetter(playerName)
 	if ProEnchantersOptions["WelcomeMsg"] then
 		local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
@@ -753,7 +756,7 @@ StaticPopupDialogs["CREATE_WORKORDER_POPUP"] = {
 	button2 = "Cancel",
 	OnAccept = function(self, playerName)
 		local playerName = playerName
-		DelayedWorkOrder(playerName)
+		PEDelayedWorkOrder(playerName)
 	end,
 	timeout = 0,
 	whileDead = true,
@@ -793,6 +796,7 @@ local function FullResetFrames()
 	ScrollChild.closeButton:Show()
 	ScrollChild.settingsButton:Show()
 	ScrollChild.GoldTradedDisplay:Show()
+	ScrollChild.DisplayPopupWindow:Show()
 	ScrollChild.scrollBg:Show()
 	ProEnchantersWorkOrderFrame.ScrollFrame:Show()
 	--local currentWidth, currentHeight = ProEnchantersWorkOrderFrame:GetSize()
@@ -1517,6 +1521,7 @@ local function createDropdown(opts)
 	bg:SetSize(65, 20)
 	local dd_title = dropdown:CreateFontString(nil, 'OVERLAY', 'GameFontNormal')
 	dd_title:SetPoint("TOPLEFT", 20, 10)
+	dropdown.bg = bg
 
 	for _, item in pairs(menu_items) do -- Sets the dropdown width to the largest item string width.
 		dd_title:SetText(item)
@@ -1760,7 +1765,7 @@ local function tooltipFormat(enchValue)
 		if customerName == "" then
 			customerName = "customer"
 		end
-		GameTooltip:AddLine("|cFFFFFFFFCreate a work order for|r " .. STEELBLUE .. customerName .. "|r")
+		GameTooltip:AddLine("|cFFFFFFFFCreate a work order for|r " .. STEELBLUE .. customerName .. "|r |cFFFFFFFFor scrolls to the work order if it already exists|r")
 		GameTooltip:Show()
 	end
 
@@ -1775,6 +1780,13 @@ local function tooltipFormat(enchValue)
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
 		GameTooltip:AddLine("|cFFFFFFFFOpen the Gold Traded Log|r")
+		GameTooltip:Show()
+	end
+
+	if mouseFocus == "DisplayPopupWindow" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFOpen the Popup Window|r")
 		GameTooltip:Show()
 	end
 
@@ -1803,6 +1815,13 @@ local function tooltipFormat(enchValue)
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
 		GameTooltip:AddLine("|cFFFFFFFFCreate a custom request|r")
+		GameTooltip:Show()
+	end
+
+	if mouseFocus == "cusExpenseButton" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFAdd a manual expense|r")
 		GameTooltip:Show()
 	end
 
@@ -1857,23 +1876,21 @@ local function updateTooltipWithModifier()
 	end
 end
 
+
 local function ScrollToActiveWorkOrder(customerName)
-	local customerName = string.lower(customerName)
 	local scrollFrame = ProEnchantersWorkOrderScrollFrame
 
-	local scrollPosition = 0
-	scrollFrame:SetVerticalScroll(scrollPosition)
-
-	local cusName = "test"
-
-	if customerName ~= nil or customerName ~= "" then
+	local cusName
+	if customerName ~= nil and customerName ~= "" then
 		cusName = string.lower(customerName)
 	else
 		cusName = string.lower(ProEnchantersCustomerNameEditBox:GetText())
 	end
 
+	local scrollPosition = 0
+	scrollFrame:SetVerticalScroll(scrollPosition)
+
 	for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-		local frameInfoString = tostring(frameInfo)
 		local cusFrameCheck = string.lower(frameInfo.Frame.customerName)
 
 		if frameInfo.Completed == false then
@@ -1887,8 +1904,10 @@ local function ScrollToActiveWorkOrder(customerName)
 			end
 		end
 	end
-	-- Set the scroll position to bring the active work order into view
-	scrollFrame:SetVerticalScroll(scrollPosition)
+
+	-- Never scroll past the end of the content (this is what showed the blank space)
+	local maxScroll = scrollFrame:GetVerticalScrollRange()
+	scrollFrame:SetVerticalScroll(math.min(scrollPosition, maxScroll))
 end
 
 -- Function to check if the frames are connected
@@ -2117,7 +2136,7 @@ function ProEnchantersCreateWorkOrderFrame()
 		target = customerNameEditBox:GetText()
 		targetButton:SetAttribute('macrotext', '/cleartarget\n/tar ' .. target)
 	end)
-	customerNameEditBox:SetMaxLetters(20)
+	customerNameEditBox:SetMaxLetters(25)
 
 	-- Create a header for the customer name input
 	local customerHeader = WorkOrderFrame:CreateFontString(nil, "OVERLAY")
@@ -2461,6 +2480,38 @@ function ProEnchantersCreateWorkOrderFrame()
 
 	WorkOrderFrame.GoldTradedDisplay = GoldTradedDisplay
 
+	local DisplayPopupWindow = CreateFrame("Button", nil, WorkOrderFrame)
+	DisplayPopupWindow:SetPoint("RIGHT", GoldTradedDisplay, "LEFT", -10, 0)
+	DisplayPopupWindow:SetText("Popup Window")
+	DisplayPopupWindow:SetSize(string.len(DisplayPopupWindow:GetText()) + 60, 25) -- Adjust size as needed
+	local DisplayPopupWindowText = DisplayPopupWindow:GetFontString()
+	DisplayPopupWindowText:SetFont(peFontString, FontSize, "")
+	DisplayPopupWindow:SetNormalFontObject("GameFontHighlight")
+	DisplayPopupWindow:SetHighlightFontObject("GameFontNormal")
+	if wofSize < 240 then
+		DisplayPopupWindow:Hide()
+	end
+	DisplayPopupWindow:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = "DisplayPopupWindow"
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			tooltipFormat()
+		end
+	end)
+
+	DisplayPopupWindow:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = ""
+			GameTooltip:Hide()
+		end
+	end)
+
+	DisplayPopupWindow:SetScript("OnClick", function()
+		PEPopupShowHandler(true)
+	end)
+
+	WorkOrderFrame.DisplayPopupWindow = DisplayPopupWindow
+
 	WorkOrderFrame:SetScript("OnHide", function()
 		ProEnchantersOptionsFrame:Hide()
 		ProEnchantersTriggersFrame:Hide()
@@ -2506,6 +2557,7 @@ function ProEnchantersCreateWorkOrderFrame()
 			closeButton:Show()
 			settingsButton:Show()
 			GoldTradedDisplay:Show()
+			DisplayPopupWindow:Show()
 			scrollBg:Show()
 			WorkOrderScrollFrame:Show()
 
@@ -2525,6 +2577,7 @@ function ProEnchantersCreateWorkOrderFrame()
 			closeButton:Hide()
 			settingsButton:Hide()
 			GoldTradedDisplay:Hide()
+			DisplayPopupWindow:Hide()
 			scrollBg:Hide()
 			WorkOrderScrollFrame:Hide()
 
@@ -2584,6 +2637,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	ScrollChild.closeButton = closeButton
 	ScrollChild.settingsButton = settingsButton
 	ScrollChild.GoldTradedDisplay = GoldTradedDisplay
+	ScrollChild.DisplayPopupWindow = DisplayPopupWindow
 	ScrollChild.scrollBg = scrollBg
 
 
@@ -3245,11 +3299,15 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	closeBg:SetPoint("BOTTOMLEFT", WorkOrderEnchantsFrame, "BOTTOMLEFT", 0, 0)
 	closeBg:SetPoint("BOTTOMRIGHT", WorkOrderEnchantsFrame, "BOTTOMRIGHT", 0, 0)
 
+	local enchantingFrameButtonCenter = WorkOrderEnchantsFrame:CreateFontString(nil, "OVERLAY")
+	enchantingFrameButtonCenter:SetFontObject(UIFontBasic)
+	enchantingFrameButtonCenter:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 6)
+	enchantingFrameButtonCenter:SetText(" | ")
+
 	local cusreqButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
-	cusreqButton:SetSize(100, 25)                         -- Adjust size as needed
-	--closeButton:SetFrameLevel(9001)
-	cusreqButton:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 0) -- Adjust position as needed
+	cusreqButton:SetPoint("RIGHT", enchantingFrameButtonCenter, "LEFT", 0, 0) -- Adjust position as needed
 	cusreqButton:SetText("Custom Request")
+	cusreqButton:SetSize(100, 25)
 	local cusreqButtonText = cusreqButton:GetFontString()
 	cusreqButtonText:SetFont(peFontString, FontSize, "")
 	cusreqButton:SetNormalFontObject("GameFontHighlight")
@@ -3270,7 +3328,46 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	end)
 
 	cusreqButton:SetScript("OnClick", function()
-		StaticPopup_Show("CUS_REQ_POPUP")
+		--StaticPopup_Show("CUS_REQ_POPUP")
+		local name = ProEnchantersCustomerNameEditBox:GetText()
+		if name == "" then
+			name = PEGetUnitName("player")
+		end
+		local index = PEAddToPopUpQueue("cusreq",name)
+        PEPopUpLoad(true, index)
+	end)
+
+	local cusExpenseButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
+	cusExpenseButton:SetPoint("LEFT", enchantingFrameButtonCenter, "RIGHT", 0, 0) -- Adjust position as needed
+	cusExpenseButton:SetText("Add Expense")
+	cusExpenseButton:SetSize(80, 25)
+	local cusExpenseButtonText = cusExpenseButton:GetFontString()
+	cusExpenseButtonText:SetFont(peFontString, FontSize, "")
+	cusExpenseButton:SetNormalFontObject("GameFontHighlight")
+	cusExpenseButton:SetHighlightFontObject("GameFontNormal")
+	cusExpenseButton:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = "cusExpenseButton"
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			tooltipFormat()
+		end
+	end)
+
+	cusExpenseButton:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = ""
+			GameTooltip:Hide()
+		end
+	end)
+
+	cusExpenseButton:SetScript("OnClick", function()
+		--StaticPopup_Show("CUS_REQ_POPUP")
+		local name = ProEnchantersCustomerNameEditBox:GetText()
+		if name == "" then
+			name = PEGetUnitName("player")
+		end
+		local index = PEAddToPopUpQueue("expense",name)
+        PEPopUpLoad(true, index)
 	end)
 
 	local titleButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
@@ -3283,7 +3380,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	titleButton:SetHighlightFontObject("GameFontNormal")
 	local _, normHeight = WorkOrderEnchantsFrame:GetSize()
 	
-	--------------------------------------------- Crafting Mode Stuff ----------------------------------------------
+		--------------------------------------------- Crafting Mode Stuff ----------------------------------------------
 	
 	---Create Buttons
 	---- Button Filtering
@@ -3293,47 +3390,17 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	local cmProf = currentProf
 	local key = PEProfessionsOrder[1]
 	local profData = PEProfessionsCombined[key]
-	local profLocalizedName = PEGetSpellName(profData.profSpellId)
+	local profLocalizedName = PEGetSkillName(profData.profSpellId)
 	local craftablesButtons = {}
 	local spellToCastId = 1
 	WorkOrderEnchantsFrame:EnableMouse(true)
 
-local craftMacro1 = [=[
-/cast CRAFTNAME
-]=]
+	-- Kept as a no-op in case anything else in the addon still calls it
+	function PEResetCraftMacros() end
 
-local craftMacro2 = [=[
-/cast PROFNAME
-/run CloseTradeSkill()
-/run ClearFocus()
-/run for i=1,GetNumTradeSkills() do if GetTradeSkillInfo(i)=="CRAFTNAME" then DoTradeSkill(i, AMOUNT) end end
-]=]
-
-function PEResetCraftMacros()
-craftMacro1 = [=[
-/cast CRAFTNAME
-]=]
-
---craftMacro1Sub = string.gsub(craftMacro1, "CRAFTNAME", "blank")
-
-craftMacro2 = [=[
-/cast PROFNAME
-/run CloseTradeSkill()
-/run ClearFocus()
-/run for i=1,GetNumTradeSkills() do if GetTradeSkillInfo(i)=="CRAFTNAME" then DoTradeSkill(i, AMOUNT) end end
-]=]
-
---craftMacro2Sub1 = string.gsub(craftMacro1, "PROFNAME", "blank")
---craftMacro2Sub2 = string.gsub(craftMacro1, "CRAFTNAME", "blank")
---craftMacro2Sub3 = string.gsub(craftMacro2Sub1, "AMOUNT", "blank")
-end
-
-local craftMacro1Sub = string.gsub(craftMacro1, "CRAFTNAME", "Enchant Boots - Minor Speed")
-local craftMacro2Sub1 = string.gsub(craftMacro1, "PROFNAME", "blank")
-local craftMacro2Sub2 = string.gsub(craftMacro1, "CRAFTNAME", "blank")
-local craftMacro2Sub3 = string.gsub(craftMacro2Sub1, "AMOUNT", "blank")
-local craftTooltip = "Enter amount, Click craftable name, Click craft button"
-local craftTooltip2 = ""
+	local craftTooltip = "Enter amount, Click craftable name, Click craft button"
+	local craftTooltip2 = ""
+	local UpdateCraftTooltip -- defined once craftNumBox exists
 
 local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 	craftBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
@@ -3341,7 +3408,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 	craftBg:SetPoint("TOPLEFT", filterBg, "TOPLEFT", 10, -10)
 	
 	-- Create a "Craft" button
-	local craftButton = CreateFrame("Button", "ProEnchantersCraftButton", WorkOrderEnchantsFrame, "SecureActionButtonTemplate") --, "GameMenuButtonTemplate")
+	local craftButton = CreateFrame("Button", "ProEnchantersCraftButton", WorkOrderEnchantsFrame)
 	craftButton:SetPoint("TOPLEFT", WorkOrderEnchantsFrame, "TOPLEFT", 10, -35)
 	craftButton:SetText("Craft")
 	craftButton:SetSize(35, 20)
@@ -3366,10 +3433,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 		end
 	end)
 
-	craftButton:SetAttribute("type", "macro")
-	craftButton:SetAttribute("macrotext", craftMacro1Sub)
-
-	-- Create an EditBox for the customer name
+	-- Create an EditBox for the craft amount
 	local craftNumBox = CreateFrame("EditBox", "ProEnchantersCraftNumEditBox", WorkOrderEnchantsFrame, "InputBoxTemplate")
 	craftNumBox:SetSize(32, 20)
 	craftNumBox:SetPoint("LEFT", craftButton, "RIGHT", 10, 0)
@@ -3383,46 +3447,153 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 	craftNumBox:SetScript("OnMouseUp", function(self) craftNumBox:HighlightText() end)
 	craftNumBox:SetScript("OnEnterPressed", craftNumBox.ClearFocus)
 	--craftNumBox:SetScript("OnLeave", craftNumBox.ClearFocus)
+
+	-- Refreshes the tooltip line to match the selected craft and amount
+	UpdateCraftTooltip = function()
+		if spellToCastId == 1 then
+			craftTooltip2 = ""
+			return
+		end
+		local name = PETestCastable(spellToCastId)
+		if name then
+			craftTooltip2 = "Currently set to craft " .. (tonumber(craftNumBox:GetText()) or 1) .. "x " .. name
+		else
+			craftTooltip2 = ""
+		end
+	end
+
 	craftNumBox:SetScript("OnTextChanged", function()
 		local num = tonumber(craftNumBox:GetText())
-		if num == nil then
+		if num == nil or num < 1 then
 			craftNumBox:SetText("1")
-		elseif num < 1 then
-			craftNumBox:SetText("1")
+			return
 		end
-				local spellToCast, amount = PETestCastable(spellToCastId)
-				local num = tonumber(craftNumBox:GetText())
-				local key2 = PEProfessionsOrder[currentProfShown]
-				local profDataCur = PEProfessionsCombined[key2]
-				local curprofLocalizedName = PEGetSpellName(profDataCur.profSpellId)
-				if tonumber(num) > tonumber(amount) then
-					num = tostring(amount)
+		if spellToCastId ~= 1 then
+			local _, amount = PETestCastable(spellToCastId)
+			-- Only clamp when something is craftable, otherwise SetText would loop
+			if amount and amount >= 1 and num > amount then
+				craftNumBox:SetText(tostring(amount))
+				return
+			end
+		end
+		UpdateCraftTooltip()
+	end)
+
+	-- Craft button click: calls CraftRecipe directly in the click so it keeps the hardware event
+	local PECraftBaseSkillLines = {
+		Alchemy = 171,
+		Blacksmithing = 164,
+		Cooking = 185,
+		Enchanting = 333,
+		Engineering = 202,
+		Firstaid = 129,
+		--INSCRIPTION = 773,
+		--JEWELCRAFTING = 755,
+		Leatherworking = 165,
+		Tailoring = 197,
+		Skinning = 393,
+		Mining = 186,
+		Herbalism = 182,
+		Fishing = 356
+	}
+
+	craftButton:SetScript("OnClick", function()
+		if spellToCastId == 1 then
+			return
+		end
+		local name, amount = PETestCastable(spellToCastId)
+		if not name then
+			return
+		end
+		local num = tonumber(craftNumBox:GetText()) or 1
+		if amount and num > amount then
+			num = amount
+		end
+		if num < 1 then
+			return
+		end
+
+		local debug = ProEnchantersOptions["DebugLevel"] == 8
+
+		-- Base profession to open: from the button's profession key first
+		local btnInfo = craftablesButtons[spellToCastId]
+		local profKey = btnInfo and btnInfo.profType
+
+		-- Enchanting: CraftEnchant works without the window open, one at a time only
+		if profKey and string.upper(profKey) == "Enchanting" then
+			if debug then
+				print("CraftEnchant " .. spellToCastId .. " x1 (" .. name .. ")")
+			end
+			C_TradeSkillUI.CraftEnchant(spellToCastId, 1, nil, nil)
+			return
+		end
+
+		local profEntry = profKey and PEProfessionsCombined[profKey]
+		local openID = profEntry and profEntry.profSpellId
+		--local openID = profKey and PECraftBaseSkillLines[string.upper(profKey)]
+
+		-- Fallback: the recipe's line, swapped for its parent if it is a child line
+		if not openID and C_TradeSkillUI.GetTradeSkillLineForRecipe then
+			local lineID = C_TradeSkillUI.GetTradeSkillLineForRecipe(spellToCastId)
+			openID = lineID
+			if lineID and C_TradeSkillUI.GetProfessionInfoBySkillLineID then
+				local pinfo = C_TradeSkillUI.GetProfessionInfoBySkillLineID(lineID)
+				if pinfo and pinfo.parentProfessionID and pinfo.parentProfessionID ~= 0 then
+					openID = pinfo.parentProfessionID
 				end
-				if ProEnchantersOptions["DebugLevel"] == 8 then
-					print(profLocalizedName .. " set as localized enchanting name")
-					print(curprofLocalizedName .. " to be compared with localized name")
+			end
+		end
+		if debug then
+			print("Profession key " .. tostring(profKey) .. ", opening ID " .. tostring(openID))
+		end
+
+		-- What is currently open?
+		local wasOpen = (ProfessionsFrame and ProfessionsFrame:IsShown())
+			or (TradeSkillFrame and TradeSkillFrame:IsShown())
+			or false
+		local info = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+		local prevID = info and info.professionID
+		if prevID == 0 then
+			prevID = nil
+		end
+
+		-- Don't hijack a linked profession from chat or a guild crafter list
+		local protectedWindow = wasOpen and (
+			(C_TradeSkillUI.IsTradeSkillLinked and C_TradeSkillUI.IsTradeSkillLinked())
+			or (C_TradeSkillUI.IsTradeSkillGuild and C_TradeSkillUI.IsTradeSkillGuild())
+		)
+
+		local switched = false
+		if openID and not protectedWindow and prevID ~= openID and C_TradeSkillUI.OpenTradeSkill then
+			C_TradeSkillUI.OpenTradeSkill(openID)
+			switched = true
+			if debug then
+				local after = C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+				print("Opened " .. tostring(openID) .. " (was " .. tostring(prevID) .. "), now loaded: "
+					.. tostring(after and after.professionID)
+					.. ", window shown: " .. tostring(ProfessionsFrame and ProfessionsFrame:IsShown()))
+			end
+		elseif not openID and debug then
+			print("Could not work out a profession to open for recipe " .. spellToCastId)
+		end
+
+		if debug then
+			print("CraftRecipe " .. spellToCastId .. " x" .. num .. " (" .. name .. ")")
+		end
+		C_TradeSkillUI.CraftRecipe(spellToCastId, num, nil, nil)
+
+		-- Put the window back the way it was
+		if switched then
+			if wasOpen then
+				if prevID then
+					C_TradeSkillUI.OpenTradeSkill(prevID)
 				end
-				if spellToCast ~= nil then
-					craftMacro1Sub = string.gsub(craftMacro1, "CRAFTNAME", spellToCast)
-					craftMacro2Sub1 = string.gsub(craftMacro2, "PROFNAME", curprofLocalizedName)
-					craftMacro2Sub2 = string.gsub(craftMacro2Sub1, "CRAFTNAME", spellToCast)
-					craftMacro2Sub3 = string.gsub(craftMacro2Sub2, "AMOUNT", tostring(num))
+			elseif C_TradeSkillUI.CloseTradeSkill then
+				if num < 2 then
+					C_TradeSkillUI.CloseTradeSkill()
 				end
-				if profLocalizedName == curprofLocalizedName then
-					--craftNumBox:SetText("1")
-					craftButton:SetAttribute("macrotext", craftMacro1Sub)
-					craftTooltip2 = "Currently set to " .. craftMacro1Sub
-					if ProEnchantersOptions["DebugLevel"] == 8 then
-						print(spellToCast .. " set to cast")
-					end
-				else
-					craftButton:SetAttribute("macrotext", craftMacro2Sub3)
-					craftTooltip2 = "Currently set to craft " .. tostring(num) .. "x " .. spellToCast
-					if ProEnchantersOptions["DebugLevel"] == 8 then
-						print(craftMacro2Sub3)
-						print(spellToCast .. " set to craft " .. num .. " times")
-					end
-				end
+			end
+		end
 	end)
 	craftNumBox:Hide()
 
@@ -3474,7 +3645,6 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 	craftButton:Hide()
 	craftBg:Hide()
 
---REPLACE: 'CRAFTNAME' with Full Localized Name, 'n' with number to do, 1 time or multiple
 	local loadCheck = 1
 	function LoadCraftablesButtons()
 		local currentProfTable = ProEnchantersOptions.craftables[cmProf]
@@ -3611,7 +3781,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 	
 
 	-- Create Buttons
-for _, profType in ipairs(PEProfessionsOrder) do
+for _, profType in ipairs(PEProfessionsOrder) do -- this one
 	local cenchyOffset = 5
 	local cenchxOffset = 5
 	for _, spellId in ipairs(PEProfessionsCombined[profType].craftIds) do
@@ -3702,7 +3872,6 @@ for _, profType in ipairs(PEProfessionsOrder) do
 				spellToCastId = spellId
 				PECreateItemLocalizations()
 				LoadCraftablesButtons()
-				PEResetCraftMacros()
 				craftNumBox:ClearFocus()
 				local spellToCast, amount = PETestCastable(spellId)
 				local num = tonumber(craftNumBox:GetText())
@@ -3760,38 +3929,9 @@ for _, profType in ipairs(PEProfessionsOrder) do
 									SendChatMessage(msg, IsInRaid() and "RAID" or "PARTY")
 								end
 							end
+				end
 
-				local key2 = PEProfessionsOrder[currentProfShown]
-				local profDataCur = PEProfessionsCombined[key2]
-				local curprofLocalizedName = PEGetSpellName(profDataCur.profSpellId)
-				if tonumber(num) > tonumber(amount) then
-					num = tostring(amount)
-				end
-				if ProEnchantersOptions["DebugLevel"] == 8 then
-					print(profLocalizedName .. " set as localized enchanting name")
-					print(curprofLocalizedName .. " to be compared with localized name")
-				end
-				if spellToCast ~= nil then
-					craftMacro1Sub = string.gsub(craftMacro1, "CRAFTNAME", spellToCast)
-					craftMacro2Sub1 = string.gsub(craftMacro2, "PROFNAME", curprofLocalizedName)
-					craftMacro2Sub2 = string.gsub(craftMacro2Sub1, "CRAFTNAME", spellToCast)
-					craftMacro2Sub3 = string.gsub(craftMacro2Sub2, "AMOUNT", tostring(num))
-				end
-				if profLocalizedName == curprofLocalizedName then
-					craftButton:SetAttribute("macrotext", craftMacro1Sub)
-					craftTooltip2 = "Currently set to " .. craftMacro1Sub
-					if ProEnchantersOptions["DebugLevel"] == 8 then
-						print(spellToCast .. " set to cast")
-					end
-				else
-					craftButton:SetAttribute("macrotext", craftMacro2Sub3)
-					craftTooltip2 = "Currently set to craft " .. tostring(num) .. "x " .. spellToCast
-					if ProEnchantersOptions["DebugLevel"] == 8 then
-						print(craftMacro2Sub3)
-						print(spellToCast .. " set to craft " .. num .. " times")
-					end
-				end
-			end
+				UpdateCraftTooltip()
 			end)
 
 			-- Increase yOffset for the next button
@@ -3807,7 +3947,7 @@ end
 	
 	for n, t in pairs(PEProfessionsCombined) do
 		if currentProf == n then
-			cmProf = PEGetSpellName(t.profSpellId)
+			cmProf = PEGetSkillName(t.profSpellId)
 		end
 	end
 
@@ -3858,13 +3998,20 @@ end
 
 	local dropdown_items = {}
 
+
 	for i = 1, #PEProfessionsOrder do
 		local key = PEProfessionsOrder[i]
 		local profData = PEProfessionsCombined[key]
-		local profLocalizedName = PEGetSpellName(profData.profSpellId)
-		if profLocalizedName ~= nil then
-			dropdown_items[i] = profLocalizedName
+		local profLocalizedName = profData and PEGetSkillName(profData.profSpellId)
+		if profLocalizedName ~= nil and ProEnchantersOptions.craftables[profLocalizedName] then
+			table.insert(dropdown_items, profLocalizedName)
+		elseif ProEnchantersOptions["DebugLevel"] == 8 then
+			print("Dropdown skipped " .. tostring(key))
 		end
+	end
+
+	if ProEnchantersOptions["DebugLevel"] == 8 then
+		print("Craft dropdown has " .. #dropdown_items .. " professions")
 	end
 
 	local craftwin_opts = {
@@ -3877,7 +4024,7 @@ end
 			for i, n in pairs(PEProfessionsOrder) do
 				local key = PEProfessionsOrder[i]
 				local profData = PEProfessionsCombined[key]
-				local profLocalizedName = PEGetSpellName(profData.profSpellId)
+				local profLocalizedName = PEGetSkillName(profData.profSpellId)
                 if profLocalizedName == dropdown_val then
 					cmProf = profLocalizedName
                     currentProfShown = i
@@ -3904,6 +4051,103 @@ end
 	-- Don't forget to set your dropdown's points, we don't do this in the creation method for simplicities sake.
 	CraftWinDD:SetPoint("LEFT", titleButton, "RIGHT", 0, 0)
 	CraftWinDD:Hide()
+	CraftWinDD.bg:SetSize(115, 20)
+
+	-- Rebuilds the profession list in place; skill line names may not be loaded on first launch
+
+	-- Rebuilds the menu entries from dropdown_items (the menu may have been built while it was empty)
+	local function InitCraftDropdownMenu()
+		LibDD:UIDropDownMenu_Initialize(CraftWinDD, function(self, level)
+			for _, name in ipairs(dropdown_items) do
+				local info = LibDD:UIDropDownMenu_CreateInfo()
+				info.text = name
+				info.value = name
+				info.checked = (name == cmProf)
+				info.func = function()
+					LibDD:UIDropDownMenu_SetText(CraftWinDD, name)
+					craftwin_opts.changeFunc(CraftWinDD, name)
+				end
+				LibDD:UIDropDownMenu_AddButton(info, level)
+			end
+		end)
+	end
+
+	-- Text-measuring helper (createDropdown's own measuring string is local to it)
+	local ddMeasure = CraftWinDD:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	ddMeasure:Hide()
+
+	-- Redoes the sizing and positioning that createDropdown only did once at creation
+	local function ResizeCraftDropdown()
+		local width = 0
+		for _, item in ipairs(dropdown_items) do
+			ddMeasure:SetText(item)
+			local w = ddMeasure:GetStringWidth() + 20
+			if w > width then
+				width = w
+			end
+		end
+		LibDD:UIDropDownMenu_SetWidth(CraftWinDD, width)
+
+		-- Put the background back where createDropdown put it, with this dropdown's width
+		CraftWinDD.bg:ClearAllPoints()
+		CraftWinDD.bg:SetPoint("TOPLEFT", CraftWinDD, "TOPLEFT", 30, -3)
+		CraftWinDD.bg:SetSize(115, 20)
+		CraftWinDD.bg:Show()
+
+		LibDD:UIDropDownMenu_SetText(CraftWinDD, cmProf or dropdown_items[1])
+	end
+
+	local function RefreshCraftDropdown()
+		wipe(dropdown_items)
+		local rebuilt = false
+		for i = 1, #PEProfessionsOrder do
+			local profData = PEProfessionsCombined[PEProfessionsOrder[i]]
+			local name = profData and PEGetSkillName(profData.profSpellId)
+			if name then
+				-- craftables may have been built before this name resolved
+				if not ProEnchantersOptions.craftables[name] and not rebuilt then
+					ProEnchantersOptions.craftables = PECreateLocaleProfessionsTable()
+					rebuilt = true
+				end
+				if ProEnchantersOptions.craftables[name] then
+					table.insert(dropdown_items, name)
+				end
+			end
+		end
+
+		-- If the starting profession wasn't resolved at load, pick the first one now
+		if (not cmProf or not ProEnchantersOptions.craftables[cmProf]) and dropdown_items[1] then
+			cmProf = dropdown_items[1]
+			currentProfShown = 1
+		end
+
+		if dropdown_items[1] then
+			InitCraftDropdownMenu()
+			ResizeCraftDropdown()
+		end
+
+		if ProEnchantersOptions["DebugLevel"] == 8 then
+			print("Craft dropdown has " .. #dropdown_items .. " professions")
+		end
+	end
+
+	-- Retry for a few seconds in case the data isn't ready yet
+	local dropdownTries = 0
+	local function TryRefreshCraftDropdown()
+		RefreshCraftDropdown()
+		dropdownTries = dropdownTries + 1
+		if #dropdown_items < #PEProfessionsOrder and dropdownTries < 10 then
+			C_Timer.After(1, TryRefreshCraftDropdown)
+		end
+	end
+	TryRefreshCraftDropdown()
+
+	-- Also refresh when the dropdown is shown, if it is still empty
+	CraftWinDD:SetScript("OnShow", function()
+		RefreshCraftDropdown()
+	end)
+
+	
 
 	-- Crafting Mode CB
 	local CraftingModeCB = CreateFrame("CheckButton", nil, WorkOrderEnchantsFrame, "ChatConfigCheckButtonTemplate")
@@ -4021,7 +4265,7 @@ end
 			end
 			local cachedamt = 0
 			local noncachedamt = 0
-			for n, id in pairs(PEProfessionsCombined.ENCHANTING.reagentIds) do
+			for n, id in pairs(PEProfessionsCombined.Enchanting.reagentIds) do
 				local cachedcount, noncachedcount, cached, noncached = PEItemCache(id)
 				cachedamt = cachedamt + cachedcount
 				noncachedamt = noncachedamt + noncachedcount
@@ -4039,7 +4283,7 @@ end
 			currentProf = PEProfessionsOrder[currentProfShown]
 			for n, t in pairs(PEProfessionsCombined) do
 				if currentProf == n then
-					cmProf = PEGetSpellName(t.profSpellId)
+					cmProf = PEGetSkillName(t.profSpellId)
 				end
 			end
 			titleButton:SetText("CM - " .. cmProf)
@@ -4059,7 +4303,7 @@ end
 			currentProf = PEProfessionsOrder[currentProfShown]
 			for n, t in pairs(PEProfessionsCombined) do
 				if currentProf == n then
-					cmProf = PEGetSpellName(t.profSpellId)
+					cmProf = PEGetSkillName(t.profSpellId)
 				end
 			end
 			titleButton:SetText("CM - " .. cmProf)
@@ -4376,10 +4620,31 @@ function ProEnchantersCreateOptionsFrame()
 	ProEnchantersSettingsFrame = ProEnchantersSettingsFrame or {}
 	ProEnchantersSettingsFrame.WorkWhileClosedCheckbox = WorkWhileClosedCb
 
+	-- ProEnchantersOptions["AlwaysNewestPopup"]
+
+	-- Create a header for Work While Closed
+	local AlwaysNewestPopupHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	AlwaysNewestPopupHeader:SetFontObject(UIFontBasic)
+	AlwaysNewestPopupHeader:SetPoint("TOPLEFT", WorkWhileClosedHeader, "BOTTOMLEFT", 0, -15)
+	AlwaysNewestPopupHeader:SetText("Always force newest popup to show?")
+
+	-- Work While Closed Checkbox
+	local AlwaysNewestPopupCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	AlwaysNewestPopupCb:SetPoint("LEFT", AlwaysNewestPopupHeader, "RIGHT", 10, 0)
+	AlwaysNewestPopupCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	AlwaysNewestPopupCb:SetHitRectInsets(0, 0, 0, 0)
+	AlwaysNewestPopupCb:SetChecked(ProEnchantersOptions["AlwaysNewestPopup"])
+	AlwaysNewestPopupCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["AlwaysNewestPopup"] = self:GetChecked()
+	end)
+
+
+
+
 	-- Create a header for Work While Closed
 	local EnableSoundsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	EnableSoundsHeader:SetFontObject(UIFontBasic)
-	EnableSoundsHeader:SetPoint("TOPLEFT", WorkWhileClosedHeader, "BOTTOMLEFT", 0, -10)
+	EnableSoundsHeader:SetPoint("TOPLEFT", AlwaysNewestPopupHeader, "BOTTOMLEFT", 0, -15)
 	EnableSoundsHeader:SetText("Enable custom sound for when players join your party? (Volume tied to 'Master' channel)")
 
 	-- Work While Closed Checkbox
@@ -4414,13 +4679,13 @@ function ProEnchantersCreateOptionsFrame()
 	-- Create a header for Channel Searches for Customers
 	local AutoInviteAllChannelsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AutoInviteAllChannelsHeader:SetFontObject(UIFontBasic)
-	AutoInviteAllChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 40, -55)
+	AutoInviteAllChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 40, -85)
 	AutoInviteAllChannelsHeader:SetText(DARKORANGE .. "Channels to search for potential customers" .. ColorClose)
 
 	-- Create a header for SAY/YELL
 	local SayYellChannelsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	SayYellChannelsHeader:SetFontObject(UIFontBasic)
-	SayYellChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 30, -70)
+	SayYellChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 30, -100)
 	SayYellChannelsHeader:SetText("Say and Yell")
 
 	-- Create a header for Local City
@@ -5001,10 +5266,32 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["SimplifyTips"] = self:GetChecked()
 	end)
 
+	-- Create a header for simple tip money
+	local AlwaysWhisperThanksMsgHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	AlwaysWhisperThanksMsgHeader:SetFontObject(UIFontBasic)
+	AlwaysWhisperThanksMsgHeader:SetPoint("TOPLEFT", SimplifyTipsHeader, "TOPLEFT", 0, -30)
+	AlwaysWhisperThanksMsgHeader:SetText("Always whisper the thank you message?")
+
+	-- Create cb for simple tip moneycheckbox
+	local AlwaysWhisperThanksMsgCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	AlwaysWhisperThanksMsgCb:SetPoint("LEFT", AlwaysWhisperThanksMsgHeader, "RIGHT", 10, 0)
+	AlwaysWhisperThanksMsgCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	AlwaysWhisperThanksMsgCb:SetHitRectInsets(0, 0, 0, 0)
+	AlwaysWhisperThanksMsgCb:SetChecked(ProEnchantersOptions["AlwaysWhisperThanks"])
+	AlwaysWhisperThanksMsgCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["AlwaysWhisperThanks"] = self:GetChecked()
+	end)
+
+	-- Instructions for MSG Variables -- Bookmark
+	local AutoMsgInstructions = ScrollChild:CreateFontString(nil, "OVERLAY")
+	AutoMsgInstructions:SetFontObject(UIFontBasic)
+	AutoMsgInstructions:SetPoint("TOPLEFT", AlwaysWhisperThanksMsgHeader, "TOPLEFT", 0, -20)
+	AutoMsgInstructions:SetText(GREY .. "Auto messages below you can add the following: CUSTOMER replaces with the targets name, MAPPIN replaces with a waypoint to your location\nPROFLINK or PROFLINKALT replaces with your profession links (Enchanting and Other), LOCATION replaces with your Area, these also work with /peadvert" .. ColorClose)
+
 	-- Create a header for AutoInv Msg
 	local AutoInviteMsgEditBoxHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AutoInviteMsgEditBoxHeader:SetFontObject(UIFontBasic)
-	AutoInviteMsgEditBoxHeader:SetPoint("TOPLEFT", SimplifyTipsHeader, "TOPLEFT", 0, -30)
+	AutoInviteMsgEditBoxHeader:SetPoint("TOPLEFT", AutoMsgInstructions, "TOPLEFT", 0, -30)
 	AutoInviteMsgEditBoxHeader:SetText("Auto Invite Msg:")
 
 	-- Create an EditBox for AutoInv Msg
@@ -7470,6 +7757,569 @@ function ProEnchantersCreateSoundsFrame()
 	return SoundsFrame
 end
 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+--- Pop up Frame Creation
+
+function ProEnchantersCreatePopupFrame()
+	local PopupFrame = CreateFrame("Frame", "ProEnchantersPopupFrame", UIParent, "BackdropTemplate")
+	PopupFrame:SetFrameStrata("TOOLTIP")
+	PopupFrame:SetSize(600, 140) -- Adjust height as needed
+	PopupFrame:SetPoint("TOP", 0, -200)
+	PopupFrame:SetMovable(true)
+	PopupFrame:EnableMouse(true)
+	PopupFrame:RegisterForDrag("LeftButton")
+	PopupFrame:SetScript("OnDragStart", PopupFrame.StartMoving)
+	PopupFrame:SetScript("OnDragStop", function()
+		PopupFrame:StopMovingOrSizing()
+	end)
+
+	local backdrop = {
+		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
+		edgeSize = 1,                        -- Border thickness
+	}
+
+	-- Apply the backdrop to the WorkOrderFrame
+	PopupFrame:SetBackdrop(backdrop)
+	PopupFrame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+
+	PopupFrame:Hide()
+
+	-- Create a full background texture
+	local bgTexture = PopupFrame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
+	bgTexture:SetSize(600, 115)
+	bgTexture:SetPoint("TOP", PopupFrame, "TOP", 0, -25)
+
+	-- Create a title background
+	local titleBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	titleBg:SetSize(600, 25)                        -- Adjust size as needed
+	titleBg:SetPoint("TOP", PopupFrame, "TOP", 0, 0)
+
+	-- Create a title
+	local popupName = PopupFrame:CreateFontString(nil, "OVERLAY")
+	popupName:SetFontObject(UIFontBasic)
+	popupName:SetPoint("TOP", titleBg, "TOP", 0, -8)
+	popupName:SetText("No Popups - Pro Enchanters")
+	PopupFrame.popupName = popupName
+
+	-- Create a Popup number display
+	local popupNumber = PopupFrame:CreateFontString(nil, "OVERLAY")
+	popupNumber:SetFontObject(UIFontBasic)
+	popupNumber:SetPoint("TOPRIGHT", titleBg, "TOPRIGHT", -5, -8)
+	popupNumber:SetText("0")
+	PopupFrame.popupNumber = popupNumber
+
+	------- No Popup
+	local NoPopupsText = PopupFrame:CreateFontString(nil, "OVERLAY")
+	NoPopupsText:SetFontObject("GameFontHighlight")
+	NoPopupsText:SetPoint("TOP", bgTexture, "TOP", 0, -10)
+	NoPopupsText:SetText("No pop up to display")
+	NoPopupsText:SetFont(peFontString, FontSize + 2, "")
+	PopupFrame.NoPopupsText = NoPopupsText
+	NoPopupsText:Show() -- Hide during testing for now
+
+	------- Invite
+	local playerToInvite = PopupFrame:CreateFontString(nil, "OVERLAY")
+	playerToInvite:SetFontObject("GameFontHighlight")
+	playerToInvite:SetPoint("TOP", bgTexture, "TOP", 0, -10)
+	playerToInvite:SetText("Players Name")
+	playerToInvite:SetFont(peFontString, FontSize + 2, "")
+	playerToInvite:Hide()
+	PopupFrame.playerToInvite = playerToInvite
+
+	local playerToInviteMsg = PopupFrame:CreateFontString(nil, "OVERLAY")
+	playerToInviteMsg:SetFontObject("GameFontHighlight")
+	playerToInviteMsg:SetPoint("TOP", playerToInvite, "BOTTOM", 0, -10)
+	playerToInviteMsg:SetText("msg")
+	playerToInviteMsg:SetWidth(590)
+	playerToInviteMsg:SetFont(peFontString, FontSize + 2, "")
+	playerToInviteMsg:Hide()
+	PopupFrame.playerToInviteMsg = playerToInviteMsg
+
+	local inviteFrames = {playerToInvite, playerToInviteMsg}
+
+	local function popupHideInvFrames(show)
+		if show == "Show" then 
+			for i, f in ipairs(inviteFrames) do
+				f:Show()
+			end
+		else
+			for i, f in ipairs(inviteFrames) do
+				f:Hide()
+			end
+		end
+	end
+
+	PopupFrame.HideInvFrames = popupHideInvFrames
+
+	------- Custom Request
+
+	local customRequestCenter = PopupFrame:CreateFontString(nil, "OVERLAY")
+	customRequestCenter:SetFontObject("GameFontHighlight")
+	customRequestCenter:SetPoint("TOP", bgTexture, "TOP", 0, -10)
+	customRequestCenter:SetText(":")
+	customRequestCenter:SetFont(peFontString, FontSize + 2, "")
+	customRequestCenter:Hide()
+	PopupFrame.customRequestCenter = customRequestCenter
+	
+	local customRequestHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	customRequestHeader:SetFontObject("GameFontHighlight")
+	customRequestHeader:SetPoint("RIGHT", customRequestCenter, "LEFT", -2, 0)
+	customRequestHeader:SetText("Custom request for")
+	customRequestHeader:SetFont(peFontString, FontSize + 2, "")
+	customRequestHeader:Hide()
+	PopupFrame.customRequestHeader = customRequestHeader
+
+	local customerNameCusReq = PopupFrame:CreateFontString(nil, "OVERLAY")
+	customerNameCusReq:SetFontObject("GameFontHighlight")
+	customerNameCusReq:SetPoint("LEFT", customRequestCenter, "RIGHT", 5, 0)
+	customerNameCusReq:SetText("Players Name")
+	customerNameCusReq:SetFont(peFontString, FontSize + 2, "")
+	customerNameCusReq:Hide()
+	PopupFrame.customerNameCusReq = customerNameCusReq
+
+	local customRequestEditBox = CreateFrame("EditBox", nil, PopupFrame)
+	customRequestEditBox:SetSize(580, 20)
+	customRequestEditBox:SetPoint("TOP", customRequestCenter, "BOTTOM", 0, -8)
+	customRequestEditBox:SetAutoFocus(false)
+	customRequestEditBox:SetNumeric(false)
+	--customRequestEditBox:SetMaxLetters(3)
+	--customRequestEditBox:SetMultiLine(false)
+	customRequestEditBox:EnableMouse(true)
+	customRequestEditBox:EnableKeyboard(true)
+	customRequestEditBox:SetFontObject("GameFontHighlight")
+	customRequestEditBox:SetFont(peFontString, FontSize, "")
+	customRequestEditBox:SetText("")
+	customRequestEditBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	customRequestEditBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	--customRequestEditBox:SetScript("OnTextChanged", function() end)
+	PopupFrame.customRequestEditBox = customRequestEditBox
+
+	local customRequestEditBoxBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	customRequestEditBoxBg:SetColorTexture(unpack(BorderColorTrans)) -- Set RGBA values for your preferred color and alpha                             -- Adjust size as needed
+	customRequestEditBoxBg:SetPoint("TOPLEFT", customRequestEditBox, "TOPLEFT", -2, 2)
+	customRequestEditBoxBg:SetPoint("BOTTOMRIGHT", customRequestEditBox, "BOTTOMRIGHT", 2, -2)
+
+	local cusReqFrames = {customRequestCenter, customRequestHeader, customerNameCusReq, customRequestEditBox, customRequestEditBoxBg}
+
+	local function popupHideCusReqFrames(show)
+		if show == "Show" then 
+			for i, f in ipairs(cusReqFrames) do
+				f:Show()
+			end
+		else
+			for i, f in ipairs(cusReqFrames) do
+				f:Hide()
+			end
+		end
+	end
+
+	PopupFrame.HideCusReqFrames = popupHideCusReqFrames
+	popupHideCusReqFrames()
+
+
+	------- Delayed Work Order
+
+	local playerForDelayedWO = PopupFrame:CreateFontString(nil, "OVERLAY")
+	playerForDelayedWO:SetFontObject("GameFontHighlight")
+	playerForDelayedWO:SetPoint("TOP", bgTexture, "TOP", 0, -10)
+	playerForDelayedWO:SetText("Players Name")
+	playerForDelayedWO:SetFont(peFontString, FontSize + 2, "")
+	playerForDelayedWO:Hide()
+	PopupFrame.playerForDelayedWO = playerForDelayedWO
+
+	local playerForDelayedWOMsg = PopupFrame:CreateFontString(nil, "OVERLAY")
+	playerForDelayedWOMsg:SetFontObject("GameFontHighlight")
+	playerForDelayedWOMsg:SetPoint("TOP", playerForDelayedWO, "BOTTOM", 0, -10)
+	playerForDelayedWOMsg:SetText("Create work order?")
+	playerForDelayedWOMsg:SetWidth(590)
+	playerForDelayedWOMsg:SetFont(peFontString, FontSize + 2, "")
+	playerForDelayedWOMsg:Hide()
+	PopupFrame.playerForDelayedWOMsg = playerForDelayedWOMsg
+
+	local delayedWOFrames = {playerForDelayedWO, playerForDelayedWOMsg}
+
+	local function popupHideDelayedWOFrames(show)
+		if show == "Show" then 
+			for i, f in ipairs(delayedWOFrames) do
+				f:Show()
+			end
+		else
+			for i, f in ipairs(delayedWOFrames) do
+				f:Hide()
+			end
+		end
+	end
+
+	PopupFrame.HideDelayedWOFrames = popupHideDelayedWOFrames
+
+
+	------- Expense 
+	
+	local expenseFrameCenter = PopupFrame:CreateFontString(nil, "OVERLAY")
+	expenseFrameCenter:SetFontObject("GameFontHighlight")
+	expenseFrameCenter:SetPoint("TOP", bgTexture, "TOP", 0, -10)
+	expenseFrameCenter:SetText(":")
+	expenseFrameCenter:SetFont(peFontString, FontSize + 2, "")
+	expenseFrameCenter:Hide()
+	PopupFrame.expenseFrameCenter = expenseFrameCenter
+	
+	local expenseFrameHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	expenseFrameHeader:SetFontObject("GameFontHighlight")
+	expenseFrameHeader:SetPoint("RIGHT", expenseFrameCenter, "LEFT", -2, 0)
+	expenseFrameHeader:SetText("Add Expense For")
+	expenseFrameHeader:SetFont(peFontString, FontSize + 2, "")
+	expenseFrameHeader:Hide()
+	PopupFrame.expenseFrameHeader = expenseFrameHeader
+
+	local customerNameExpense = PopupFrame:CreateFontString(nil, "OVERLAY")
+	customerNameExpense:SetFontObject("GameFontHighlight")
+	customerNameExpense:SetPoint("LEFT", expenseFrameCenter, "RIGHT", 5, 0)
+	customerNameExpense:SetText("Players Name")
+	customerNameExpense:SetFont(peFontString, FontSize + 2, "")
+	customerNameExpense:Hide()
+	PopupFrame.customerNameExpense = customerNameExpense
+
+	local expenseEditBoxS = CreateFrame("EditBox", nil, PopupFrame)
+	expenseEditBoxS:SetSize(30, 20)
+	expenseEditBoxS:SetPoint("TOP", expenseFrameCenter, "BOTTOM", 0, -8)
+	expenseEditBoxS:SetAutoFocus(false)
+	expenseEditBoxS:SetNumeric(true)
+	expenseEditBoxS:SetMaxLetters(2)
+	expenseEditBoxS:SetMultiLine(false)
+	expenseEditBoxS:EnableMouse(true)
+	expenseEditBoxS:EnableKeyboard(true)
+	expenseEditBoxS:SetFontObject("GameFontHighlight")
+	expenseEditBoxS:SetFont(peFontString, FontSize, "")
+	expenseEditBoxS:SetText("")
+	expenseEditBoxS:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	expenseEditBoxS:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	--expenseEditBox:SetScript("OnTextChanged", function() end)
+	PopupFrame.expenseEditBoxS = expenseEditBoxS
+
+	local expenseSilverHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	expenseSilverHeader:SetFontObject("GameFontHighlight")
+	expenseSilverHeader:SetPoint("RIGHT", expenseEditBoxS, "LEFT", -2, 0)
+	expenseSilverHeader:SetText("Silver:")
+	expenseSilverHeader:SetFont(peFontString, FontSize + 2, "")
+	expenseSilverHeader:Hide()
+	PopupFrame.expenseSilverHeader = expenseSilverHeader
+
+	local expenseEditBoxSBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	expenseEditBoxSBg:SetColorTexture(unpack(BorderColorTrans)) -- Set RGBA values for your preferred color and alpha                             -- Adjust size as needed
+	expenseEditBoxSBg:SetPoint("TOPLEFT", expenseEditBoxS, "TOPLEFT", -2, 2)
+	expenseEditBoxSBg:SetPoint("BOTTOMRIGHT", expenseEditBoxS, "BOTTOMRIGHT", 2, -2)
+
+	local expenseEditBoxG = CreateFrame("EditBox", nil, PopupFrame)
+	expenseEditBoxG:SetSize(30, 20)
+	expenseEditBoxG:SetPoint("RIGHT", expenseSilverHeader, "LEFT", -15, 0)
+	expenseEditBoxG:SetAutoFocus(false)
+	expenseEditBoxG:SetNumeric(true)
+	expenseEditBoxG:SetMaxLetters(4)
+	expenseEditBoxG:SetMultiLine(false)
+	expenseEditBoxG:EnableMouse(true)
+	expenseEditBoxG:EnableKeyboard(true)
+	expenseEditBoxG:SetFontObject("GameFontHighlight")
+	expenseEditBoxG:SetFont(peFontString, FontSize, "")
+	expenseEditBoxG:SetText("")
+	expenseEditBoxG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	expenseEditBoxG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	--expenseEditBox:SetScript("OnTextChanged", function() end)
+	PopupFrame.expenseEditBoxG = expenseEditBoxG
+
+	local expenseGoldHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	expenseGoldHeader:SetFontObject("GameFontHighlight")
+	expenseGoldHeader:SetPoint("RIGHT", expenseEditBoxG, "LEFT", -2, 0)
+	expenseGoldHeader:SetText("Gold:")
+	expenseGoldHeader:SetFont(peFontString, FontSize + 2, "")
+	expenseGoldHeader:Hide()
+	PopupFrame.expenseGoldHeader = expenseGoldHeader
+
+	local expenseEditBoxGBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	expenseEditBoxGBg:SetColorTexture(unpack(BorderColorTrans)) -- Set RGBA values for your preferred color and alpha                             -- Adjust size as needed
+	expenseEditBoxGBg:SetPoint("TOPLEFT", expenseEditBoxG, "TOPLEFT", -2, 2)
+	expenseEditBoxGBg:SetPoint("BOTTOMRIGHT", expenseEditBoxG, "BOTTOMRIGHT", 2, -2)
+
+	local expenseCopperHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	expenseCopperHeader:SetFontObject("GameFontHighlight")
+	expenseCopperHeader:SetPoint("LEFT", expenseEditBoxS, "RIGHT", 15, 0)
+	expenseCopperHeader:SetText("Copper:")
+	expenseCopperHeader:SetFont(peFontString, FontSize + 2, "")
+	expenseCopperHeader:Hide()
+	PopupFrame.expenseCopperHeader = expenseCopperHeader
+
+	local expenseEditBoxC = CreateFrame("EditBox", nil, PopupFrame)
+	expenseEditBoxC:SetSize(30, 20)
+	expenseEditBoxC:SetPoint("LEFT", expenseCopperHeader, "RIGHT", 1, 0)
+	expenseEditBoxC:SetAutoFocus(false)
+	expenseEditBoxC:SetNumeric(true)
+	expenseEditBoxC:SetMaxLetters(2)
+	expenseEditBoxC:SetMultiLine(false)
+	expenseEditBoxC:EnableMouse(true)
+	expenseEditBoxC:EnableKeyboard(true)
+	expenseEditBoxC:SetFontObject("GameFontHighlight")
+	expenseEditBoxC:SetFont(peFontString, FontSize, "")
+	expenseEditBoxC:SetText("")
+	expenseEditBoxC:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	expenseEditBoxC:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	--expenseEditBox:SetScript("OnTextChanged", function() end)
+	PopupFrame.expenseEditBoxC = expenseEditBoxC
+
+	local expenseEditBoxCBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	expenseEditBoxCBg:SetColorTexture(unpack(BorderColorTrans)) -- Set RGBA values for your preferred color and alpha                             -- Adjust size as needed
+	expenseEditBoxCBg:SetPoint("TOPLEFT", expenseEditBoxC, "TOPLEFT", -2, 2)
+	expenseEditBoxCBg:SetPoint("BOTTOMRIGHT", expenseEditBoxC, "BOTTOMRIGHT", 2, -2)
+
+	local expenseFrames = {expenseFrameCenter, expenseFrameHeader, customerNameExpense, expenseEditBoxS, expenseSilverHeader, expenseEditBoxSBg, expenseEditBoxG, expenseGoldHeader, expenseEditBoxGBg,expenseEditBoxC, expenseCopperHeader, expenseEditBoxCBg}
+
+	local function popupHideExpenseFrames(show)
+		if show == "Show" then 
+			for i, f in ipairs(expenseFrames) do
+				f:Show()
+			end
+		else
+			for i, f in ipairs(expenseFrames) do
+				f:Hide()
+			end
+		end
+	end
+
+	PopupFrame.HideExpenseFrames = popupHideExpenseFrames
+	popupHideExpenseFrames()
+
+	-- Create a close button background
+	local closeBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	closeBg:SetSize(600, 25)  -- Adjust size as needed
+	closeBg:SetPoint("BOTTOM", PopupFrame, "BOTTOM", 0, 0)
+
+	local button1 = CreateFrame("Button", nil, PopupFrame) -- Bookmark
+	button1:SetSize(60, 15)                                 -- Adjust size as needed
+	button1:SetPoint("BOTTOM", closeBg, "TOP", -70, 5) -- Adjust position as needed
+	button1:SetText("Accept")
+	button1:SetNormalFontObject("GameFontHighlight")
+	button1:SetHighlightFontObject("GameFontNormal")
+	button1:SetScript("OnClick", function()
+		local index = tonumber(popupNumber:GetText())
+		PEPopupButtonHandler(index, 1)
+	end)
+
+	PopupFrame.button1 = button1
+
+	local button1Bg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	button1Bg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	button1Bg:SetSize(150, 25)                            -- Adjust size as needed
+	button1Bg:SetPoint("TOPLEFT", button1, "TOPLEFT", 0, 0)
+	button1Bg:SetPoint("BOTTOMRIGHT", button1, "BOTTOMRIGHT", 0, 0)
+	PopupFrame.button1Bg = button1Bg
+
+	local button2 = CreateFrame("Button", nil, PopupFrame)
+	button2:SetSize(60, 15)                                 -- Adjust size as needed
+	button2:SetPoint("LEFT", button1, "RIGHT", 10, 0) -- Adjust position as needed
+	button2:SetText("Cancel")
+	button2:SetNormalFontObject("GameFontHighlight")
+	button2:SetHighlightFontObject("GameFontNormal")
+	button2:SetScript("OnClick", function()
+		local index = tonumber(popupNumber:GetText())
+		PEPopupButtonHandler(index, 2)
+	end)
+	PopupFrame.button2 = button2
+
+	local button2Bg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	button2Bg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	button2Bg:SetSize(150, 25)                            -- Adjust size as needed
+	button2Bg:SetPoint("TOPLEFT", button2, "TOPLEFT", 0, 0)
+	button2Bg:SetPoint("BOTTOMRIGHT", button2, "BOTTOMRIGHT", 0, 0)
+	PopupFrame.button2Bg = button2Bg
+
+	local button3 = CreateFrame("Button", nil, PopupFrame)
+	button3:SetSize(60, 15)                                 -- Adjust size as needed
+	button3:SetPoint("LEFT", button2, "RIGHT", 10, 0) -- Adjust position as needed
+	button3:SetText("Other")
+	button3:SetNormalFontObject("GameFontHighlight")
+	button3:SetHighlightFontObject("GameFontNormal")
+	button3:SetScript("OnClick", function()
+		local index = tonumber(popupNumber:GetText())
+		PEPopupButtonHandler(index, 3)
+	end)
+	PopupFrame.button3 = button3
+
+	local button3Bg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	button3Bg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	button3Bg:SetSize(150, 25)                            -- Adjust size as needed
+	button3Bg:SetPoint("TOPLEFT", button3, "TOPLEFT", 0, 0)
+	button3Bg:SetPoint("BOTTOMRIGHT", button3, "BOTTOMRIGHT", 0, 0)
+	PopupFrame.button3Bg = button3Bg
+
+	local buttonFrames = {button1, button1Bg, button2, button2Bg, button3, button3Bg}
+
+	local function popupHideButtonFrames(show)
+		if show == "Show" then 
+			for i, f in ipairs(buttonFrames) do
+				f:Show()
+			end
+		else
+			for i, f in ipairs(buttonFrames) do
+				f:Hide()
+			end
+		end
+	end
+	popupHideButtonFrames()
+
+	PopupFrame.HideButtonFrames = popupHideButtonFrames
+
+	local function popupChangeButtonFrames(popupType) -- Bookmark
+		if popupType == "invite" then
+			popupHideButtonFrames("Show")
+			button1:SetText("Invite")
+			button2:SetText("Cancel")
+			button3:SetText("Ignore")
+
+		elseif popupType == "cusreq" then
+			popupHideButtonFrames("Show")
+			button1:SetText("Accept")
+			button3:SetText("Cancel")
+			button2:Hide()
+			button2Bg:Hide()
+
+		elseif popupType == "expense" then
+			popupHideButtonFrames("Show")
+			button1:SetText("Expense")
+			button2:SetText("Addition")
+			button3:SetText("Cancel")
+
+		elseif popupType == "delayedwo" then
+			popupHideButtonFrames("Show")
+			button1:SetText("Create")
+			button3:SetText("Cancel")
+			button2:Hide()
+			button2Bg:Hide()
+
+		else
+			popupHideButtonFrames()
+		end
+	end
+
+	PopupFrame.ChangeButtonFrames = popupChangeButtonFrames
+
+	local closeButton = CreateFrame("Button", nil, PopupFrame)
+	closeButton:SetSize(45, 25) -- Adjust size as needed
+	closeButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 5, 0) -- Adjust position as needed
+	closeButton:SetText("Close")
+	local closeButtonText = closeButton:GetFontString()
+	closeButtonText:SetFont(peFontString, FontSize, "")
+	closeButton:SetNormalFontObject("GameFontHighlight")
+	closeButton:SetHighlightFontObject("GameFontNormal")
+	closeButton:SetScript("OnClick", function()
+		PopupFrame:Hide()
+	end)
+
+
+	-- Queue Info
+	local queueHeader = PopupFrame:CreateFontString(nil, "OVERLAY")
+	queueHeader:SetFontObject(UIFontBasic)
+	queueHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 7)
+	queueHeader:SetText(GREY .. "Popups in Queue: " .. ColorClose)
+	PopupFrame.queueHeader = queueHeader
+
+	local queueAmt = PopupFrame:CreateFontString(nil, "OVERLAY")
+	queueAmt:SetFontObject(UIFontBasic)
+	queueAmt:SetPoint("LEFT", queueHeader, "RIGHT", 5, 0)
+	queueAmt:SetText("0")
+	PopupFrame.queueAmt = queueAmt
+	
+	local nextPopup = CreateFrame("Button", nil, PopupFrame)
+	nextPopup:SetSize(60, 25) -- Adjust size as needed
+	nextPopup:SetPoint("LEFT", queueAmt, "RIGHT", 0, 0) -- Adjust position as needed
+	nextPopup:SetText("Next")
+	local nextPopupText = nextPopup:GetFontString()
+	nextPopupText:SetFont(peFontString, FontSize, "")
+	nextPopup:SetNormalFontObject("GameFontHighlight")
+	nextPopup:SetHighlightFontObject("GameFontNormal")
+	nextPopup:SetScript("OnClick", function()
+		
+		local popupNum = tonumber(popupNumber:GetText())
+
+		if #ProEnchantersPopupLog == 0 then
+			popupNumber:SetText("0")
+			PEPopUpLoad(true)
+		elseif popupNum == #ProEnchantersPopupLog then
+			popupNumber:SetText("1")
+			PEPopUpLoad(true, 1)
+		else
+			popupNumber:SetText(popupNum + 1)
+			PEPopUpLoad(true, popupNum + 1)
+		end
+	end)
+
+	local prevPopup = CreateFrame("Button", nil, PopupFrame)
+	prevPopup:SetSize(60, 25) -- Adjust size as needed
+	prevPopup:SetPoint("RIGHT", queueHeader, "LEFT", 0, 0) -- Adjust position as needed
+	prevPopup:SetText("Prev")
+	local prevPopupText = prevPopup:GetFontString()
+	prevPopupText:SetFont(peFontString, FontSize, "")
+	prevPopup:SetNormalFontObject("GameFontHighlight")
+	prevPopup:SetHighlightFontObject("GameFontNormal")
+	prevPopup:SetScript("OnClick", function()
+		
+		local popupNum = tonumber(popupNumber:GetText())
+
+		if #ProEnchantersPopupLog == 0 then
+			popupNumber:SetText("0")
+			PEPopUpLoad(true)
+		elseif popupNum - 1 == 0 then
+			popupNumber:SetText(#ProEnchantersPopupLog)
+			PEPopUpLoad(true, #ProEnchantersPopupLog)
+		else
+			popupNumber:SetText(popupNum - 1)
+			PEPopUpLoad(true, popupNum - 1)
+		end
+	end)
+
+	
+	local clearQButton = CreateFrame("Button", nil, PopupFrame)
+	clearQButton:SetSize(65, 25) -- Adjust size as needed
+	clearQButton:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT",-5, 0) -- Adjust position as needed
+	clearQButton:SetText("Clear Queue")
+	local clearQButtonText = clearQButton:GetFontString()
+	clearQButtonText:SetFont(peFontString, FontSize, "")
+	clearQButton:SetNormalFontObject("GameFontHighlight")
+	clearQButton:SetHighlightFontObject("GameFontNormal")
+	clearQButton:SetScript("OnClick", function()
+		ProEnchantersPopupLog = {}
+		PEPopUpLoad(true)
+	end)
+
+	local function PopupResetSize()
+		PopupFrame:SetSize(600, 140)
+		titleBg:SetSize(600, 25)
+		closeBg:SetSize(600, 25)
+		bgTexture:SetSize(600, 115)
+	end
+	PopupFrame.PopupResetSize = PopupResetSize
+
+	local function PopupFrameSetInvMsg(msg)
+		playerToInviteMsg:SetText(msg)
+		local h = playerToInviteMsg:GetHeight()
+		--print(tostring(h))
+		if h > 30 then
+			PopupFrame:SetSize(600, h + 115)
+			titleBg:SetSize(600, 25)
+			closeBg:SetSize(600, 25)
+			bgTexture:SetSize(600, h + 90)
+		else
+			PopupResetSize()
+		end
+	end
+	PopupFrame.SetPopUpInvMsg = PopupFrameSetInvMsg
+
+	return PopupFrame
+end
+
+--- End Popup Frame
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 function SetSupportersEditBox()
 	local line = ""
 	for _, name in ipairs(PESupporters) do
@@ -7512,14 +8362,24 @@ end
 
 function SetFilteredEditBox()
 	local concatFilters = ""
+	local concatFilteredNames = ""
 	for _, word in ipairs(ProEnchantersOptions.filteredwords) do
 		if word ~= "" then
-			if concatFilters ~= "" then
+			if string.match(word, "%u") then
+				if concatFilters ~= "" then
+				concatFilteredNames = concatFilteredNames .. ", " .. word
+				else
+					concatFilteredNames = word
+				end
+			elseif concatFilters ~= "" then
 				concatFilters = concatFilters .. ", " .. word
 			else
 				concatFilters = word
 			end
 		end
+	end
+	if concatFilteredNames ~= "" then
+		concatFilters = concatFilters .. concatFilteredNames
 	end
 	return concatFilters
 end
@@ -9401,7 +10261,7 @@ function ProEnchantersCreateMsgLogFrame()
 	textLogHeaderEditBoxText:SetJustifyH("LEFT")
 	--textLogHeaderEditBox:SetSpacing(2)
 	textLogHeaderEditBox:EnableMouse(true)
-	textLogHeaderEditBox:SetHyperlinksEnabled(true) -- bookmark
+	textLogHeaderEditBox:SetHyperlinksEnabled(true)
 	--textLogHeaderEditBox:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	textLogHeaderEditBox:SetFontObject("GameFontHighlight")
 	--textLogHeaderEditBox:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 0, 0)
@@ -10309,6 +11169,10 @@ function CreateCusWorkOrder(customerName, bypass)
 		end
 		-- Add to table
 		table.insert(ProEnchantersTables["DebugResult"], debugline)
+	end
+	if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
+		ScrollToActiveWorkOrder(customerName)
+		UpdateTradeHistory(customerName)
 	end
 	return frame
 end
@@ -11752,6 +12616,10 @@ local function OnAddonLoaded()
 		ProEnchantersOptions["SimplifyTips"] = true
 	end
 
+	if ProEnchantersOptions["AlwaysWhisperThanks"] ~= true then
+		ProEnchantersOptions["AlwaysWhisperThanks"] = false
+	end
+
 	if ProEnchantersOptions["WhisperWelcomeMsg"] ~= true then
 		ProEnchantersOptions["WhisperWelcomeMsg"] = false
 	end
@@ -11906,7 +12774,9 @@ local function OnAddonLoaded()
 	end
 
 	ProEnchantersOptions["DevMode"] = false
-
+	if ProEnchantersOptions["AlwaysNewestPopup"] == nil then
+		ProEnchantersOptions["AlwaysNewestPopup"] = false
+	end
 	-- Check if WWC and AI is on during load and disable AI if it is
 	if ProEnchantersCharOptions["WorkWhileClosed"] == true then
 		if ProEnchantersCharOptions["AutoInvite"] == true then
@@ -11932,6 +12802,7 @@ local function OnAddonLoaded()
 	ProEnchantersWhisperTriggersFrame = ProEnchantersCreateWhisperTriggersFrame()
 	ProEnchantersImportFrame = ProEnchantersCreateImportFrame()
 	ProEnchantersCreditsFrame = ProEnchantersCreateCreditsFrame()
+	ProEnchantersPopupFrame = ProEnchantersCreatePopupFrame()
 	ProEnchantersColorsFrame = ProEnchantersCreateColorsFrame()
 	ProEnchantersGoldFrame = ProEnchantersCreateGoldFrame()
 	ProEnchantersWorkOrderEnchantsFrame = ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
@@ -11979,7 +12850,7 @@ local function OnAddonLoaded()
 	-- cache Enchanting items on load
 	local cachedamt = 0
 	local noncachedamt = 0
-	for n, id in pairs(PEProfessionsCombined.ENCHANTING.reagentIds) do
+	for n, id in pairs(PEProfessionsCombined.Enchanting.reagentIds) do
 		local cachedcount, noncachedcount, cached, noncached = PEItemCache(id)
 		cachedamt = cachedamt + cachedcount
 		noncachedamt = noncachedamt + noncachedcount
@@ -12416,6 +13287,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 		local localPlayerJoinsRaid = PEenchantingLocales["PlayerJoinsRaidText"][LocalLanguage]
 		local localPlayerInGroup = PEenchantingLocales["PlayerAlreadyInGroupText"][LocalLanguage]
 		if string.find(text, localInvitedText, 1, true) then
+			
 
 				local matchString = string.gsub(localInvitedTextSpecific, "PLAYER", "(.+)")
 				local playerName = string.match(text, matchString)
@@ -12436,7 +13308,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "customerinvite" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" then
 										SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -12451,7 +13323,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 								end
 								-- proceed with whisper strings
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "customerinvite" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" then
 									SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -12472,7 +13344,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "customerinvite" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" then
 										SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -12485,9 +13357,10 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 								if GetWhisperCount() > 60 then
 									WarnWhisperCounter()
 								end
+
 								-- proceed with whisper strings
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "customerinvite" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" then
 									SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -12954,7 +13827,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "customerinvite" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" then
 										SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -12969,8 +13842,9 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									WarnWhisperCounter()
 								end
 								-- proceed with whisper strings
+
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "customerinvite" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" then
 									SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -12994,7 +13868,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "customerinvite" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" then
 										SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -13026,7 +13900,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									print("Invite Check: " .. tostring(addonInviteCheck))
 									print("Invite Type: " .. tostring(addonInviteType))
 								end
-								if addonInviteCheck == true and addonInviteType == "customerinvite" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" then
 									if ProEnchantersOptions["DebugLevel"] == 50 then
 										print("test 5")
 									end
@@ -14210,8 +15084,15 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		if ProEnchantersOptions["disabletradestuff"] == false then
 			if IsInInstance() ~= true then
 				if UnitAffectingCombat("player") ~= true then
-					frame:Show()
-					lowerframe:Show()
+					if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
+						frame:Show()
+						lowerframe:Show()
+					else
+						if ProEnchantersCharOptions["WorkWhileClosed"] == true then
+							frame:Show()
+							lowerframe:Show()
+						end
+					end
 				end
 			end
 		end
@@ -14399,15 +15280,16 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		PEtradeWhoItems.target = {}
 		ItemsTraded = false
 
+		-- Slot 7 is the enchantable item slot; its enchant information is
+		-- constant during this loop, so read it once rather than seven times.
+		local _, _, _, _, _, targetEnchant = GetTradeTargetItemInfo(7)
+		local _, _, _, _, playerEnchant = GetTradePlayerItemInfo(7)
+
 		for slot = 1, 7 do
 			local _, _, playerQuantity = GetTradePlayerItemInfo(slot)
 			local playerItemLink = GetTradePlayerItemLink(slot)
 			local _, _, targetQuantity = GetTradeTargetItemInfo(slot)
 			local targetItemLink = GetTradeTargetItemLink(slot)
-
-			-- Enchants
-			local _, _, _, _, _, targetEnchant = GetTradeTargetItemInfo(7);
-			local _, _, _, _, playerEnchant = GetTradePlayerItemInfo(7);
 
 			-- Self Items Traded
 
@@ -14439,25 +15321,33 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 			end
 		end
 
-		local tItemName = GetTradeTargetItemInfo(7)
-
-		if tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 67 then
-				print("tItemName returns: " .. tItemName)
+		local function refreshTradeButtons()
+			if not TradeFrame or not TradeFrame:IsShown() then
+				return
 			end
-			ProEnchantersUpdateTradeWindowButtons(customerName)
-		elseif not tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 67 then
-				print("no item name found")
+			local tItemName = GetTradeTargetItemInfo(7)
+			if tItemName then
+				if ProEnchantersOptions["DebugLevel"] == 67 then
+					print("tItemName returns: " .. tItemName)
+				end
+				ProEnchantersUpdateTradeWindowButtons(customerName)
+			else
+				if ProEnchantersOptions["DebugLevel"] == 67 then
+					print("no item name found")
+				end
+				ProEnchantersLoadTradeWindowFrame(customerName)
 			end
-			ProEnchantersLoadTradeWindowFrame(customerName)
 		end
 
 		if eventSlot == 7 then
-			C_Timer.After(.3, function() ProEnchantersUpdateTradeWindowButtons(customerName) end)
+			-- Slot 7 item data may not be available until the trade event settles.
+			-- One delayed refresh replaces the previous immediate + delayed pair.
+			C_Timer.After(0.3, refreshTradeButtons)
 			if ProEnchantersOptions["DebugLevel"] == 67 then
-				print("Slot 7 found for event, attempting to update buttons an extra time in 1 second")
+				print("Slot 7 changed; scheduling trade-button refresh")
 			end
+		else
+			refreshTradeButtons()
 		end
 		--ProEnchantersUpdateTradeWindowButtons(customerName)
 		ProEnchantersUpdateTradeWindowText(customerName)
@@ -14479,15 +15369,15 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		PEtradeWhoItems.target = {}
 		ItemsTraded = false
 
+		-- Slot 7 enchant information is constant throughout this seven-slot scan.
+		local _, _, _, _, _, targetEnchant = GetTradeTargetItemInfo(7)
+		local _, _, _, _, playerEnchant = GetTradePlayerItemInfo(7)
+
 		for slot = 1, 7 do
 			local _, _, playerQuantity = GetTradePlayerItemInfo(slot)
 			local playerItemLink = GetTradePlayerItemLink(slot)
 			local _, _, targetQuantity = GetTradeTargetItemInfo(slot)
 			local targetItemLink = GetTradeTargetItemLink(slot)
-
-			-- Enchants
-			local _, _, _, _, _, targetEnchant = GetTradeTargetItemInfo(7);
-			local _, _, _, _, playerEnchant = GetTradePlayerItemInfo(7);
 
 			-- Self Items Traded
 			if playerEnchant ~= nil then
@@ -14602,3 +15492,300 @@ ProEnchanters.frame:SetScript("OnEvent", function(self, event, ...)
 		--print(event .. " triggered detected")
 	end
 end)
+
+----------------------------------------------------------------------
+-- ADDON CHANNEL MONITORING (LayerCake etc.)
+-- Treats chat relayed by other addons like a normal channel: same
+-- PEfilterCheck / PEMsgCheck / trigger word loop / PEPotentialCustomerInvite.
+----------------------------------------------------------------------
+
+-- Which sources are active. Add a name here once a matching entry exists below.
+PEAddonChannelsToWatch = { "layercake" }
+
+-- LayerCake line format, on the LCakerelay / LCakezone chat channels or as an addon whisper:
+--   LCR~layer~origin~channelKey~zone~text     (the whisper version starts with MSG~ instead)
+local function PEParseLayerCake(payload)
+	if type(payload) ~= "string" then return nil end
+	local tag, _, origin, key, _, text = strsplit("~", payload, 6)
+	if (tag ~= "LCR" and tag ~= "MSG") or not origin or not key or not text or text == "" then
+		return nil
+	end
+	return text, origin, key
+end
+
+PEAddonChannelSources = {
+	layercake = {
+		chatChannels = { "lcakerelay", "lcakezone" },  -- lowercase parts of the custom channel names
+		ignoreChannels = { "lcakebcn" },               -- pings: never treated as chat
+		addonPrefix = "LayerCakeComms",
+		parse = PEParseLayerCake,                      -- returns text, origin, channelKey
+		-- LayerCake channel key -> the matching ProEnchantersOptions.AllChannels setting
+		channelMap = {
+			trade = "TradeChannel",
+			tradelocal = "TradeChannel",
+			general = "LocalCity",
+			localdefense = "LocalDefense",
+			services = "Services",
+		},
+	},
+}
+
+-- Optional on/off per source: ProEnchantersOptions.AddonChannels = { layercake = false }
+local function PEAddonSourceEnabled(sourceName)
+	local toggles = ProEnchantersOptions and ProEnchantersOptions.AddonChannels
+	return not (toggles and toggles[sourceName] == false)
+end
+
+---------------------------------------------------------------- text helpers
+local PE_LINK_COLOUR = { enchant = "|cffffd000", trade = "|cffffd000", spell = "|cff71d5ff", quest = "|cffffff00", currency = "|cff00aa00" }
+
+-- Relayed text came from another player: remove control characters and every | escape
+local function PEAddonCleanWire(text)
+	return (string.gsub(string.gsub(text, "%c", ""), "|", ""))
+end
+
+-- <i2589:Linen Cloth> and <L~type~data~Name> tokens back into clickable links
+local function PEAddonDecodeTokens(text)
+	text = string.gsub(text, "<i(%d+):([^>]+)>", function(id, name)
+		return string.format("|cffffffff|Hitem:%s|h[%s]|h|r", id, name)
+	end)
+	text = string.gsub(text, "<L~(%a+)~([^~>]*)~([^>]*)>", function(typ, data, name)
+		local colour = PE_LINK_COLOUR[typ]
+		if not colour or string.find(data, "[^%w:%-%+/=_%.,]") then return "[" .. name .. "]" end
+		return string.format("%s|H%s:%s|h[%s]|h|r", colour, typ, data, name)
+	end)
+	return text
+end
+
+-- One comparable form of a line (real links, tokens and plain text all become [Name])
+local function PEAddonFlatten(text)
+	text = string.gsub(text, "|c[^|]*|H.-|h(%[.-%])|h|r", "%1")
+	text = string.gsub(text, "|H.-|h(%[.-%])|h", "%1")
+	text = string.gsub(text, "<i%d+:([^>]+)>", "[%1]")
+	text = string.gsub(text, "<L~%a+~[^~>]*~([^>]*)>", "[%1]")
+	text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+	text = string.gsub(text, "|cn[^:|]*:", "")
+	text = string.gsub(text, "|T.-|t", "")
+	text = string.gsub(text, "|", "")
+	return string.lower(text)
+end
+
+---------------------------------------------------------------- duplicate guard
+-- Lines heard in normal channels are recorded here, so the same line arriving again
+-- through a relay (same layer) or through two routes (channel + whisper) is skipped.
+local PE_SEEN_WINDOW = 30
+local PEAddonSeenLines = {}
+
+local function PEAddonRecordSeen(author, text)
+	local now = GetTime()
+	PEAddonSeenLines[#PEAddonSeenLines + 1] = { a = string.lower(author), t = PEAddonFlatten(text), time = now }
+	while PEAddonSeenLines[1] and (now - PEAddonSeenLines[1].time > PE_SEEN_WINDOW or #PEAddonSeenLines > 300) do
+		table.remove(PEAddonSeenLines, 1)
+	end
+end
+
+local function PEAddonWasSeen(author, text)
+	local a = string.lower(author)
+	local want = string.gsub(PEAddonFlatten(text), "%.%.%.$", "")  -- relays can be cut off with "..."
+	local now = GetTime()
+	for _, e in ipairs(PEAddonSeenLines) do
+		if e.a == a and now - e.time <= PE_SEEN_WINDOW then
+			local have = string.gsub(e.t, "%.%.%.$", "")
+			if have == want then return true end
+			local n = math.min(#have, #want)
+			if n >= 20 and string.sub(have, 1, n) == string.sub(want, 1, n) then return true end
+		end
+	end
+	return false
+end
+
+-- A relaying player may not flood us: 20 lines per 10 seconds
+local PEAddonRelayerCounts = {}
+local function PEAddonRelayerLimited(name)
+	local now = GetTime()
+	local r = PEAddonRelayerCounts[name]
+	if not r or now > r.reset then
+		r = { n = 0, reset = now + 10 }
+		PEAddonRelayerCounts[name] = r
+	end
+	r.n = r.n + 1
+	return r.n > 20
+end
+
+---------------------------------------------------------------- main processing
+-- Same steps as the per-channel blocks in the existing handler
+-- Cleans a name from the wire: removes control characters and |, drops a realm suffix,
+-- keeps spaces so "First Last" stays whole
+local function PEAddonCleanName(name)
+	name = string.gsub(tostring(name), "%c", "")
+	name = string.gsub(name, "|", "")
+	name = string.gsub(name, "%-.*", "")
+	name = string.gsub(name, "%s+", " ")
+	return strtrim(name)
+end
+
+-- Same steps as the per-channel blocks in the existing handler
+local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin, key, relayer)
+	local options = ProEnchantersOptions
+	if not options or not options.AllChannels then return end
+
+	-- only if the equivalent normal channel is ticked in ProEnchanters
+	local settingKey = source.channelMap[string.lower(tostring(key))]
+	if not settingKey or options.AllChannels[settingKey] ~= true then return end
+
+	-- the origin comes from the wire: letters, spaces and apostrophes only, 2 to 48 characters
+	local origin = PEAddonCleanName(rawOrigin)
+	if #origin < 2 or #origin > 48 or not string.find(origin, "^[%a\128-\255][%a\128-\255 ']*$") then return end
+	local author2 = origin                 -- "First Last", case kept, no realm
+	local author3 = string.lower(origin)   -- "first last"
+	if options["DebugLevel"] == 99 then
+		print("Addon channel origin: [" .. author2 .. "] relayed by [" .. tostring(relayer) .. "]")
+	end
+
+	-- skip my own lines
+	local me1 = string.lower(PEAddonCleanName(UnitName("player") or ""))
+	local me2 = string.lower(PEAddonCleanName((GetUnitName and GetUnitName("player", true)) or ""))
+	if author3 == me1 or author3 == me2 then return end
+	if PEAddonRelayerLimited(relayer or origin) then return end
+
+	local msg = PEAddonDecodeTokens(PEAddonCleanWire(rawText))
+	if msg == "" then return end
+	if PEAddonWasSeen(origin, msg) then return end
+	PEAddonRecordSeen(origin, msg)
+
+	local msgtype = "invitemessage"
+	local label = sourceName .. "/" .. tostring(key)
+	local finalcheck, printout, tfound, breakloop = "", "", "", false
+	local filtercheck
+	filtercheck, printout = PEfilterCheck(msg, author2)
+
+	if filtercheck == "nofilter" then
+		for _, tword in ipairs(options.triggerwords) do
+			if breakloop == true then
+				break
+			end
+
+			finalcheck, printout, tfound, breakloop = PEMsgCheck(msg, author2, tword)
+
+			if finalcheck == "passed" then
+				if ProEnchantersCharOptions["PauseInvites"] == true then
+					if options["DebugLevel"] == 88 then
+						print("Pause invites enabled, ending loop")
+					end
+					return
+				end
+				--print("Potential customer fired for: " .. author3 .. " " .. author2 .. " "  .. msg .. " "  .. msgtype)
+				PEPotentialCustomerInvite(author3, author2, msg, msgtype)
+				break
+			end
+		end
+	end
+
+	-- Debug printing (same levels as the normal channels)
+	local dbg = options["DebugLevel"]
+	if dbg == 1 then
+		if finalcheck == "passed" then
+			print(tfound .. "\n" .. printout .. " - " .. label)
+		end
+	elseif dbg == 2 then
+		if filtercheck == "senderfound" or filtercheck == "filterfound" then
+			print(printout .. " - " .. label)
+		elseif finalcheck == "passed" then
+			print(tfound .. "\n" .. printout .. " - " .. label)
+		end
+	elseif dbg == 3 then
+		if finalcheck == "notrigger" then
+			print("No successful triggers found" .. " - " .. label)
+		elseif filtercheck == "senderfound" or filtercheck == "filterfound" then
+			print(printout .. " - " .. label)
+		else
+			print(tfound .. "\n" .. printout .. " - " .. label)
+		end
+	end
+end
+
+---------------------------------------------------------------- events
+local function PEAddonMatchChatChannel(chanName)
+	for _, sourceName in ipairs(PEAddonChannelsToWatch) do
+		local source = PEAddonChannelSources[sourceName]
+		if source and PEAddonSourceEnabled(sourceName) then
+			for _, part in ipairs(source.chatChannels or {}) do
+				if string.find(chanName, part, 1, true) then return sourceName, source end
+			end
+		end
+	end
+	return nil
+end
+
+local function PEAddonIsIgnoredChannel(chanName)
+	for _, sourceName in ipairs(PEAddonChannelsToWatch) do
+		local source = PEAddonChannelSources[sourceName]
+		for _, part in ipairs((source and source.ignoreChannels) or {}) do
+			if string.find(chanName, part, 1, true) then return true end
+		end
+	end
+	return false
+end
+
+for _, sourceName in ipairs(PEAddonChannelsToWatch) do
+	local source = PEAddonChannelSources[sourceName]
+	if source and source.addonPrefix and C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+		pcall(C_ChatInfo.RegisterAddonMessagePrefix, source.addonPrefix)
+	end
+end
+
+local PEAddonChannelFrame = CreateFrame("Frame")
+PEAddonChannelFrame:RegisterEvent("CHAT_MSG_CHANNEL")
+PEAddonChannelFrame:RegisterEvent("CHAT_MSG_ADDON")
+PEAddonChannelFrame:SetScript("OnEvent", function(self, event, ...)
+	if not ProEnchantersOptions then return end
+
+	if event == "CHAT_MSG_CHANNEL" then
+		local msg, author, _, channelString, _, _, _, _, baseName = ...
+		if type(msg) ~= "string" or type(author) ~= "string" then return end
+		local chanName = string.lower((type(baseName) == "string" and baseName ~= "" and baseName)
+			or (type(channelString) == "string" and channelString) or "")
+		if chanName == "" then return end
+		local cleanAuthor = (string.gsub(author, "%-.*", ""))
+
+		local sourceName, source = PEAddonMatchChatChannel(chanName)
+		if source then
+			local text, origin, key = source.parse(msg)
+			if text then
+				PEProcessAddonChannelLine(sourceName, source, text, origin, key, cleanAuthor)
+			end
+		elseif not PEAddonIsIgnoredChannel(chanName) then
+			PEAddonRecordSeen(cleanAuthor, msg)  -- a normal channel line: remember it for the duplicate check
+		end
+
+	elseif event == "CHAT_MSG_ADDON" then
+		local prefix, payload, _, sender = ...
+		if type(prefix) ~= "string" or type(payload) ~= "string" then return end
+		for _, sourceName in ipairs(PEAddonChannelsToWatch) do
+			local source = PEAddonChannelSources[sourceName]
+			if source and source.addonPrefix == prefix and PEAddonSourceEnabled(sourceName) then
+				local text, origin, key = source.parse(payload)
+				if text then
+					PEProcessAddonChannelLine(sourceName, source, text, origin, key, (string.gsub(tostring(sender), "%-.*", "")))
+				end
+			end
+		end
+	end
+end)
+
+-- Flips a source on or off and saves the choice in ProEnchantersOptions.AddonChannels
+function PEToggleAddonChannel(sourceName)
+	if not PEAddonChannelSources[sourceName] then
+		print("|cFF800080ProEnchanters|r: unknown addon channel source '" .. tostring(sourceName) .. "'")
+		return
+	end
+	ProEnchantersOptions.AddonChannels = ProEnchantersOptions.AddonChannels or {}
+	local nowEnabled = not PEAddonSourceEnabled(sourceName)
+	ProEnchantersOptions.AddonChannels[sourceName] = nowEnabled
+	print("|cFF800080ProEnchanters|r: " .. sourceName .. " addon channel is now " .. (nowEnabled and "ON" or "OFF"))
+end
+
+SLASH_PEADDONCHANNEL1 = "/peaddonchannel"
+SlashCmdList["PEADDONCHANNEL"] = function(msg)
+	PEToggleAddonChannel(strtrim(string.lower(msg or "")))
+end

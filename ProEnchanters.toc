@@ -1,11 +1,14 @@
 ## Interface: 16001
-## Title: ProEnchanters
+## Title: |cFF800080ProEnchanters
 ## Notes: Set of tools used for creating a better work flow while running enchanting services for other players
 ## IconTexture: Interface\AddOns\ProEnchanters\custom_icon.tga
 ## Author: EffinOwen
-## Version: 12.3.4
+## Version: 13.1
 ## SavedVariables: ProEnchantersOptions, ProEnchantersLog, ProEnchantersSessionLog, ProEnchantersTradeHistory, ProEnchantersWorkOrderFrames, ProEnchantersDB, ProEnchantersTables, ProEnchantersMsgLogHistory
 ## SavedVariablesPerCharacter: ProEnchantersCharOptions
+## AddonCompartmentFunc: PE_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: PE_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: PE_OnAddonCompartmentLeave
 
 # External code
 embeds.xml

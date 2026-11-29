@@ -29,6 +29,8 @@ local ENCHANTING_SKILL_LINE_ID = 333
 
 local blizzardSendChatMessage = SendChatMessage
 local professionLinkHintShown = false -- the "open Enchanting once" hint, once per session
+local altProfessionLinkHintShown = false
+local altProfessionLink2HintShown = false
 
 local function IsSecret(value)
 	return issecretvalue ~= nil and issecretvalue(value) or false
@@ -46,10 +48,12 @@ end
 -- Places the player's own map pin on their position and returns its chat link,
 -- or nil when the client cannot do it here.
 local function GetMapPinLink()
+
 	if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.SetUserWaypoint
 		and C_Map.GetUserWaypointHyperlink and UiMapPoint) then
 		return nil
 	end
+
 	local mapId = C_Map.GetBestMapForUnit("player")
 	if not mapId or IsSecret(mapId) then
 		return nil
@@ -57,11 +61,14 @@ local function GetMapPinLink()
 	if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(mapId) then
 		return nil
 	end
+
 	local position = C_Map.GetPlayerMapPosition(mapId, "player")
 	if not position or IsSecret(position.x) or IsSecret(position.y) then
 		return nil
 	end
+
 	C_Map.SetUserWaypoint(UiMapPoint.CreateFromVector2D(mapId, position))
+	
 	return C_Map.GetUserWaypointHyperlink()
 end
 
@@ -80,6 +87,22 @@ function PEExpandMessageVariables(text)
 		local replacement = GetLocationText()
 		text = string.gsub(text, "LOCATION", function() return replacement end)
 	end
+	if string.find(text, "PROFLINKALT", 1, true) then
+        local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["AltProfessionLink"] or ""
+        if replacement == "" and not altProfessionLinkHintShown then
+            altProfessionLinkHintShown = true
+            print("|cFF800080ProEnchanters|r: PROFLINKALT stays empty until you open one of your supported profession windows once on this character.")
+        end
+        text = string.gsub(text, "PROFLINKALT", function() return replacement end)
+    end
+	if string.find(text, "PROFLINKALT2", 1, true) then
+        local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["AltProfessionLink2"] or ""
+        if replacement == "" and not altProfessionLink2HintShown then
+            altProfessionLink2HintShown = true
+            print("|cFF800080ProEnchanters|r: PROFLINKALT2 stays empty until you open your second non-Enchanting profession window once on this character.")
+        end
+        text = string.gsub(text, "PROFLINKALT2", function() return replacement end)
+    end
 	if string.find(text, "PROFLINK", 1, true) then
 		local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["EnchantingProfessionLink"] or ""
 		if replacement == "" and not professionLinkHintShown then
@@ -116,8 +139,81 @@ local function RememberProfessionLink()
 	end
 end
 
+-- Keeps the link of the player's own secondary profession whenever the
+-- Professions window shows it (not a linked profession from chat or guild).
+-- Supports Alchemy, Blacksmithing, Tailoring, Engineering and Leatherworking.
+-- Remembers both non-Enchanting profession links independently.
+local function RememberProfessionLinkAlt()
+    if not (C_TradeSkillUI
+        and C_TradeSkillUI.GetTradeSkillListLink
+        and C_TradeSkillUI.GetBaseProfessionInfo) then
+        return
+    end
+
+    if (C_TradeSkillUI.IsTradeSkillLinked and C_TradeSkillUI.IsTradeSkillLinked())
+        or (C_TradeSkillUI.IsTradeSkillGuild and C_TradeSkillUI.IsTradeSkillGuild()) then
+        return
+    end
+
+    local professionInfo = C_TradeSkillUI.GetBaseProfessionInfo()
+    if not professionInfo then
+        return
+    end
+
+    local professionID = professionInfo.professionID
+
+    -- Supported non-Enchanting professions.
+    local supportedProfessions = {
+        [171] = true, -- Alchemy
+        [164] = true, -- Blacksmithing
+        [197] = true, -- Tailoring
+        [202] = true, -- Engineering
+        [165] = true, -- Leatherworking
+    }
+
+    if not supportedProfessions[professionID] then
+        return
+    end
+
+    local ok, link = pcall(C_TradeSkillUI.GetTradeSkillListLink)
+    if not ok or type(link) ~= "string" or link == "" or IsSecret(link) then
+        return
+    end
+
+    if not ProEnchantersCharOptions then
+        return
+    end
+
+    -- Determine which slot already belongs to this profession.
+    if ProEnchantersCharOptions["AltProfessionID"] == professionID then
+        ProEnchantersCharOptions["AltProfessionLink"] = link
+        return
+    end
+
+    if ProEnchantersCharOptions["AltProfessionID2"] == professionID then
+        ProEnchantersCharOptions["AltProfessionLink2"] = link
+        return
+    end
+
+    -- Assign the first available slot.
+    if not ProEnchantersCharOptions["AltProfessionID"] then
+        ProEnchantersCharOptions["AltProfessionID"] = professionID
+        ProEnchantersCharOptions["AltProfessionLink"] = link
+        return
+    end
+
+    if not ProEnchantersCharOptions["AltProfessionID2"] then
+        ProEnchantersCharOptions["AltProfessionID2"] = professionID
+        ProEnchantersCharOptions["AltProfessionLink2"] = link
+        return
+    end
+end
+
 local eventFrame = CreateFrame("Frame")
 for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE" }) do
 	pcall(eventFrame.RegisterEvent, eventFrame, event)
 end
-eventFrame:SetScript("OnEvent", RememberProfessionLink)
+eventFrame:SetScript("OnEvent", function(self, event)
+    RememberProfessionLink()
+    RememberProfessionLinkAlt()
+end)
