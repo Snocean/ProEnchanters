@@ -3,7 +3,7 @@
 local print = PEPrint or print
 
 -- First Initilizations
-local version = "v13.1"
+local version = "v13.3"
 ProEnchantersOptions = ProEnchantersOptions or {}
 ProEnchantersCharOptions = ProEnchantersCharOptions or {}
 ProEnchantersLog = ProEnchantersLog or {}
@@ -1832,6 +1832,23 @@ local function tooltipFormat(enchValue)
 		GameTooltip:Show()
 	end
 
+	if mouseFocus == "useAllMatsCb" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFInclude all materials in inventory\nin enchant button calculations|r")
+		GameTooltip:Show()
+	end
+
+	if mouseFocus == "expenseCb" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFEnable the expense field\nAdded to customers work order on Trade Accepted.\nGeneral Format AMTgAMTsAMTc\nExamples: 3g50s10c or 3 gold 50 silver 10 copper or 3.5g or 3.5|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFPure numbers like 10 are treated as 10g\nDoes NOT support 1kg as 1000 gold, will treat 1kg as 1g|r")
+		GameTooltip:AddLine("|cFFFFFFFFIf you make a mistake you can correct it in the main window with the expense button|r")
+		GameTooltip:Show()
+	end
+
 	if mouseFocus == "tradehistoryEditBox" then
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
@@ -2451,7 +2468,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	local GoldTradedDisplay = CreateFrame("Button", nil, WorkOrderFrame)
 	GoldTradedDisplay:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT", -15, 0)
 	GoldTradedDisplay:SetText("Gold Traded: " .. GetMoneyString(PEGoldTraded))
-	GoldTradedDisplay:SetSize(string.len(GoldTradedDisplay:GetText()) + 25, 25) -- Adjust size as needed
+	GoldTradedDisplay:SetSize(string.len(GoldTradedDisplay:GetText()) * 0.4 + 80, 25) -- Adjust size as needed
 	local GoldTradedDisplayText = GoldTradedDisplay:GetFontString()
 	GoldTradedDisplayText:SetFont(peFontString, FontSize, "")
 	GoldTradedDisplay:SetNormalFontObject("GameFontHighlight")
@@ -3479,7 +3496,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 		UpdateCraftTooltip()
 	end)
 
-	-- Craft button click: calls CraftRecipe directly in the click so it keeps the hardware event
+	--[[ Craft button click: calls CraftRecipe directly in the click so it keeps the hardware event
 	local PECraftBaseSkillLines = {
 		Alchemy = 171,
 		Blacksmithing = 164,
@@ -3495,7 +3512,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 		Mining = 186,
 		Herbalism = 182,
 		Fishing = 356
-	}
+	}]]
 
 	craftButton:SetScript("OnClick", function()
 		if spellToCastId == 1 then
@@ -3520,7 +3537,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 		local profKey = btnInfo and btnInfo.profType
 
 		-- Enchanting: CraftEnchant works without the window open, one at a time only
-		if profKey and string.upper(profKey) == "Enchanting" then
+		if profKey and string.upper(profKey) == "ENCHANTING" then
 			if debug then
 				print("CraftEnchant " .. spellToCastId .. " x1 (" .. name .. ")")
 			end
@@ -4620,12 +4637,28 @@ function ProEnchantersCreateOptionsFrame()
 	ProEnchantersSettingsFrame = ProEnchantersSettingsFrame or {}
 	ProEnchantersSettingsFrame.WorkWhileClosedCheckbox = WorkWhileClosedCb
 
-	-- ProEnchantersOptions["AlwaysNewestPopup"]
-
+	--if ProEnchantersOptions["AlwaysShowTradeButtons"] ~= false then
 	-- Create a header for Work While Closed
+	local AlwaysShowTradeBtnsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	AlwaysShowTradeBtnsHeader:SetFontObject(UIFontBasic)
+	AlwaysShowTradeBtnsHeader:SetPoint("TOPLEFT", WorkWhileClosedHeader, "BOTTOMLEFT", 0, -15)
+	AlwaysShowTradeBtnsHeader:SetText("Show trade buttons even when WWC and the main window is closed?")
+
+	-- Work While Closed Checkbox
+	local AlwaysShowTradeBtnsCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	AlwaysShowTradeBtnsCb:SetPoint("LEFT", AlwaysShowTradeBtnsHeader, "RIGHT", 10, 0)
+	AlwaysShowTradeBtnsCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	AlwaysShowTradeBtnsCb:SetHitRectInsets(0, 0, 0, 0)
+	AlwaysShowTradeBtnsCb:SetChecked(ProEnchantersOptions["AlwaysShowTradeButtons"])
+	AlwaysShowTradeBtnsCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["AlwaysShowTradeButtons"] = self:GetChecked()
+	end)
+
+
+	-- ProEnchantersOptions["AlwaysNewestPopup"]
 	local AlwaysNewestPopupHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AlwaysNewestPopupHeader:SetFontObject(UIFontBasic)
-	AlwaysNewestPopupHeader:SetPoint("TOPLEFT", WorkWhileClosedHeader, "BOTTOMLEFT", 0, -15)
+	AlwaysNewestPopupHeader:SetPoint("TOPLEFT", AlwaysShowTradeBtnsHeader, "BOTTOMLEFT", 0, -15)
 	AlwaysNewestPopupHeader:SetText("Always force newest popup to show?")
 
 	-- Work While Closed Checkbox
@@ -4637,9 +4670,6 @@ function ProEnchantersCreateOptionsFrame()
 	AlwaysNewestPopupCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["AlwaysNewestPopup"] = self:GetChecked()
 	end)
-
-
-
 
 	-- Create a header for Work While Closed
 	local EnableSoundsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
@@ -4679,13 +4709,13 @@ function ProEnchantersCreateOptionsFrame()
 	-- Create a header for Channel Searches for Customers
 	local AutoInviteAllChannelsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AutoInviteAllChannelsHeader:SetFontObject(UIFontBasic)
-	AutoInviteAllChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 40, -85)
+	AutoInviteAllChannelsHeader:SetPoint("TOPLEFT", EnableSoundsHeader, "BOTTOMLEFT", 0, -15)
 	AutoInviteAllChannelsHeader:SetText(DARKORANGE .. "Channels to search for potential customers" .. ColorClose)
 
 	-- Create a header for SAY/YELL
 	local SayYellChannelsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	SayYellChannelsHeader:SetFontObject(UIFontBasic)
-	SayYellChannelsHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 30, -100)
+	SayYellChannelsHeader:SetPoint("TOPLEFT", AutoInviteAllChannelsHeader, "TOPLEFT", 0, -15)
 	SayYellChannelsHeader:SetText("Say and Yell")
 
 	-- Create a header for Local City
@@ -5239,7 +5269,7 @@ function ProEnchantersCreateOptionsFrame()
 	local DisableTradeStuffHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	DisableTradeStuffHeader:SetFontObject(UIFontBasic)
 	DisableTradeStuffHeader:SetPoint("TOPLEFT", PopUpWhispersOnlyHeader, "TOPLEFT", 0, -30)
-	DisableTradeStuffHeader:SetText("Disable the trade window PE buttons and lower display?")
+	DisableTradeStuffHeader:SetText("Fully Disable the trade window PE buttons and lower display? (Overrules the show trade buttons when wwc is off and main window is closed)")
 
 	local PopUpWhispersOnlyCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
 	PopUpWhispersOnlyCb:SetPoint("LEFT", DisableTradeStuffHeader, "RIGHT", 10, 0)
@@ -5282,7 +5312,7 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["AlwaysWhisperThanks"] = self:GetChecked()
 	end)
 
-	-- Instructions for MSG Variables -- Bookmark
+	-- Instructions for MSG Variables
 	local AutoMsgInstructions = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AutoMsgInstructions:SetFontObject(UIFontBasic)
 	AutoMsgInstructions:SetPoint("TOPLEFT", AlwaysWhisperThanksMsgHeader, "TOPLEFT", 0, -20)
@@ -8094,7 +8124,7 @@ function ProEnchantersCreatePopupFrame()
 	closeBg:SetSize(600, 25)  -- Adjust size as needed
 	closeBg:SetPoint("BOTTOM", PopupFrame, "BOTTOM", 0, 0)
 
-	local button1 = CreateFrame("Button", nil, PopupFrame) -- Bookmark
+	local button1 = CreateFrame("Button", nil, PopupFrame)
 	button1:SetSize(60, 15)                                 -- Adjust size as needed
 	button1:SetPoint("BOTTOM", closeBg, "TOP", -70, 5) -- Adjust position as needed
 	button1:SetText("Accept")
@@ -8169,7 +8199,7 @@ function ProEnchantersCreatePopupFrame()
 
 	PopupFrame.HideButtonFrames = popupHideButtonFrames
 
-	local function popupChangeButtonFrames(popupType) -- Bookmark
+	local function popupChangeButtonFrames(popupType)
 		if popupType == "invite" then
 			popupHideButtonFrames("Show")
 			button1:SetText("Invite")
@@ -11265,6 +11295,8 @@ function ProEnchantersTradeWindowCreateFrame()
 	lowerframe:SetBackdrop(backdrop)
 	lowerframe:SetBackdropBorderColor(unpack(BorderColorOpaque))
 
+	
+
 	local customerBg = frame:CreateTexture(nil, "BACKGROUND")
 	customerBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
 	customerBg:SetSize(tradewindowWidth, 180)
@@ -11275,8 +11307,19 @@ function ProEnchantersTradeWindowCreateFrame()
 	customerTextBg:SetSize(tradewindowWidth, 20)           -- Adjust size as needed
 	customerTextBg:SetPoint("TOPRIGHT", frame, "BOTTOMLEFT", 0, 0)
 
+	local minButton = CreateFrame("Button", nil, frame)
+	minButton:SetSize(30, 25)
+	minButton:SetPoint("TOPLEFT", customerTextBg, "TOPLEFT", 5, 2)
+	minButton:SetText("Min")
+	local minButtonText = minButton:GetFontString()
+	minButtonText:SetFont(peFontString, FontSize, "")
+	minButton:SetNormalFontObject("GameFontHighlight")
+	minButton:SetHighlightFontObject("GameFontNormal")
+	local minimized = false
+	frame.minimized = minimized
+
 	frame.customerTitleButton = CreateFrame("Button", nil, frame)
-	frame.customerTitleButton:SetPoint("TOP", customerTextBg, "TOP", 5, 0)
+	frame.customerTitleButton:SetPoint("LEFT", minButton, "RIGHT", 10, 0)
 	frame.customerTitleButton:SetText("Placeholder")
 	local customerTitleButtonText = frame.customerTitleButton:GetFontString()
 	customerTitleButtonText:SetFont(peFontString, FontSize, "")
@@ -11288,6 +11331,8 @@ function ProEnchantersTradeWindowCreateFrame()
 		customerName = CapFirstLetter(customerName)
 		ProEnchantersCustomerNameEditBox:SetText(customerName)
 	end)
+
+	
 
 	local announceMissingButtonBg = frame:CreateTexture(nil, "BACKGROUND")
 	announceMissingButtonBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
@@ -11335,11 +11380,41 @@ function ProEnchantersTradeWindowCreateFrame()
 		--ProEnchantersUpdateTradeWindowButtons(customerName)
 	end)
 
+	frame.useAllMatsCb:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = "useAllMatsCb" -- "expenseCb"
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			tooltipFormat()
+		end
+	end)
+
+	frame.useAllMatsCb:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = ""
+			GameTooltip:Hide()
+		end
+	end)
+
 	-- Use Mats from Inventory Text
 	local useAllMatsHeader = frame:CreateFontString(nil, "OVERLAY")
 	useAllMatsHeader:SetFontObject(UIFontBasic)
 	useAllMatsHeader:SetPoint("RIGHT", frame.useAllMatsCb, "LEFT", 0, 2)
 	useAllMatsHeader:SetText("Use all mats?")
+
+		-- Use Mats from Inventory Checkbox
+	frame.expenseCb = CreateFrame("CheckButton", nil, frame, "ChatConfigCheckButtonTemplate")
+	frame.expenseCb:SetPoint("RIGHT", useAllMatsHeader, "LEFT", -10, 0)
+	--frame.useAllMatsCb:SetFrameLevel(9001)
+	frame.expenseCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	frame.expenseCb:SetHitRectInsets(0, 0, 0, 0)
+	frame.expenseCb:SetChecked(ProEnchantersOptions["ExpenseCheckbox"])
+	
+
+	-- Use Mats from Inventory Text
+	local expenseHeader = frame:CreateFontString(nil, "OVERLAY")
+	expenseHeader:SetFontObject(UIFontBasic)
+	expenseHeader:SetPoint("RIGHT", frame.expenseCb, "LEFT", 0, 0)
+	expenseHeader:SetText("Expense?")
 
 	local ScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersTradeWindowFrameScrollFrame", frame,
 		"UIPanelScrollFrameTemplate")
@@ -11379,6 +11454,66 @@ function ProEnchantersTradeWindowCreateFrame()
 	tradewindowEditBox:SetPoint("BOTTOMRIGHT", scrollChild, "BOTTOMRIGHT", 0, 0) -- Anchor bottom right to scrollChild
 	tradewindowEditBox:SetScript("OnTextChanged", function(self)
 		scrollChild:SetHeight(self:GetHeight())
+	end)
+
+	local expenseBox = CreateFrame("EditBox", "ExpenseTradeWindow", frame)
+	expenseBox:SetSize(70, 20) -- Adjust size as needed
+	expenseBox:SetPoint("BOTTOMRIGHT", announceMissingButtonBg, "TOPRIGHT", -2, 0)
+	expenseBox:SetMultiLine(false)
+	expenseBox:SetAutoFocus(false)
+	expenseBox:EnableMouse(true)
+	expenseBox:EnableKeyboard(true)
+	expenseBox:SetFontObject("GameFontHighlight")
+	expenseBox:SetScript("OnShow", function(self)
+		expenseBox:SetText("")
+	end)
+	frame.expenseBox = expenseBox -- ProEnchantersTradeWindowFrame.expenseBox
+
+	tradewindowEditBox:SetFrameLevel(1)
+	expenseBox:SetFrameLevel(tradewindowEditBox:GetFrameLevel() + 5)
+
+	local expenseBg = frame:CreateTexture(nil, "BACKGROUND")
+	expenseBg:SetColorTexture(unpack(SecondaryBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	expenseBg:SetPoint("TOPRIGHT", expenseBox, "TOPRIGHT", 0, 0)
+	expenseBg:SetSize(120, 20) -- Adjust size as needed
+
+	local expenseEBHeader = frame:CreateFontString(nil, "OVERLAY")
+	expenseEBHeader:SetFontObject(UIFontBasic)
+	expenseEBHeader:SetPoint("RIGHT", expenseBox, "LEFT", -5, 0)
+	expenseEBHeader:SetText("Expense:")
+
+	local function expenseFieldShow()
+		if ProEnchantersOptions["ExpenseCheckbox"] == true then
+			-- show
+			expenseBox:Show()
+			expenseBg:Show()
+			expenseEBHeader:Show()
+		else
+			-- hide
+			expenseBox:Hide()
+			expenseBg:Hide()
+			expenseEBHeader:Hide()
+		end
+	end
+
+	frame.expenseCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpenseCheckbox"] = self:GetChecked()
+		expenseFieldShow()
+	end)
+
+	frame.expenseCb:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = "expenseCb"
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			tooltipFormat()
+		end
+	end)
+
+	frame.expenseCb:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = ""
+			GameTooltip:Hide()
+		end
 	end)
 
 	-- Make EditBox non-editable
@@ -11780,28 +11915,22 @@ function ProEnchantersTradeWindowCreateFrame()
 		--acceptButtonBg:Hide()
 		--macroButton:Hide()
 	end)
+	frame:SetScript("OnShow", function()
+		expenseFieldShow()
+	end)
 
-
-
-	local minButton = CreateFrame("Button", nil, frame)
-	minButton:SetSize(80, 25)
-	minButton:SetPoint("TOPLEFT", customerTextBg, "TOPLEFT", 5, 2)
-	minButton:SetText("Minimize")
-	local minButtonText = minButton:GetFontString()
-	minButtonText:SetFont(peFontString, FontSize, "")
-	minButton:SetNormalFontObject("GameFontHighlight")
-	minButton:SetHighlightFontObject("GameFontNormal")
-	local minimized = false
-	frame.minimized = minimized
-	minButton:SetScript("OnClick", function()
+minButton:SetScript("OnClick", function()
 		if frame.minimized == false then
 			ScrollFrame:Hide()
 			--ScrollFrame:SetSize(tradewindowWidth - 10, 155)
 			announceMissingButtonBg:Hide()
 			frame.announceMissingButton:Hide()
+			expenseBg:Hide()
+			expenseBox:Hide()
+			expenseEBHeader:Hide()
 			customerBg:SetSize(tradewindowWidth, 20)
 			lowerframe:SetSize(tradewindowWidth, 20)
-			minButton:SetText("Maximize")
+			minButton:SetText("Max")
 			minimized = true
 			frame.minimized = minimized
 			--UpdateTradeHistory(customerName)
@@ -11809,15 +11938,18 @@ function ProEnchantersTradeWindowCreateFrame()
 			ScrollFrame:Show()
 			--ScrollFrame:SetSize(tradewindowWidth - 10, 155)
 			announceMissingButtonBg:Show()
+			expenseFieldShow()
 			frame.announceMissingButton:Show()
 			customerBg:SetSize(tradewindowWidth, 180)
 			lowerframe:SetSize(tradewindowWidth, 180)
-			minButton:SetText("Minimize")
+			minButton:SetText("Min")
 			minimized = false
 			frame.minimized = minimized
 			--UpdateTradeHistory(customerName)
 		end
 	end)
+
+	
 
 	--hide frames on creation
 	frame:Hide()
@@ -12584,6 +12716,10 @@ local function OnAddonLoaded()
 		ProEnchantersCharOptions["WorkWhileClosed"] = false
 	end
 
+	if ProEnchantersOptions["AlwaysShowTradeButtons"] ~= false then
+		ProEnchantersOptions["AlwaysShowTradeButtons"] = true
+	end
+
 	if ProEnchantersCharOptions["WorkWhileClosed"] ~= true then
 		WorkWhileClosed = false
 		ProEnchantersCharOptions["WorkWhileClosed"] = WorkWhileClosed
@@ -12596,6 +12732,10 @@ local function OnAddonLoaded()
 		ProEnchantersOptions["UseAllMats"] = useAllMats
 	else
 		useAllMats = ProEnchantersOptions["UseAllMats"]
+	end
+
+	if ProEnchantersOptions["ExpenseCheckbox"] ~= true then
+		ProEnchantersOptions["ExpenseCheckbox"] = false
 	end
 
 	if ProEnchantersOptions["DelayWorkOrder"] ~= true then
@@ -15087,11 +15227,12 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 					if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
 						frame:Show()
 						lowerframe:Show()
-					else
-						if ProEnchantersCharOptions["WorkWhileClosed"] == true then
-							frame:Show()
-							lowerframe:Show()
-						end
+					elseif ProEnchantersCharOptions["WorkWhileClosed"] == true then
+						frame:Show()
+						lowerframe:Show()
+					elseif ProEnchantersOptions["AlwaysShowTradeButtons"] == true then --default true
+						frame:Show()
+						lowerframe:Show()
 					end
 				end
 			end
@@ -15434,7 +15575,8 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 				or msg == ERR_TRADE_TARGET_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED_IS) then
 			PEresetCurrentTradeData()
 		elseif (msg == ERR_TRADE_COMPLETE) then
-			PEdoTrade()
+			local expense = ProEnchantersTradeWindowFrame.expenseBox:GetText()
+			PEdoTrade(expense)
 		end
 	elseif event == "TRADE_CLOSED" then
 		RemoveTradeWindowInfo()

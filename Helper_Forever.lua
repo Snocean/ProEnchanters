@@ -2473,13 +2473,13 @@ function UpdateGoldTraded()
         local deficitAmount = -PEGoldTraded
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetText("Gold Traded: -" .. GetMoneyString(deficitAmount))
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetSize(
-            string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) + 22, 25) -- Adjust size as needed
+            string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) * 0.4 + 80, 25) -- Adjust size as needed
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetPoint("BOTTOMRIGHT", ProEnchantersWorkOrderFrame.closeBg,
             "BOTTOMRIGHT", -15, 0)
     else
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetText("Gold Traded: " .. GetMoneyString(PEGoldTraded))
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetSize(
-            string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) + 20, 25) -- Adjust size as needed
+            string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) * 0.4 + 80, 25) -- Adjust size as needed
         ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetPoint("BOTTOMRIGHT", ProEnchantersWorkOrderFrame.closeBg,
             "BOTTOMRIGHT", -15, 0)
     end
@@ -2493,7 +2493,7 @@ function ResetGoldTraded()
     PEGoldTraded = 0
     ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetText("Gold Traded: " .. GetMoneyString(PEGoldTraded))
     ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetSize(
-        string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) + 20, 25) -- Adjust size as needed
+        string.len(ProEnchantersWorkOrderFrame.GoldTradedDisplay:GetText()) * 0.4 + 80, 25) -- Adjust size as needed
     ProEnchantersWorkOrderFrame.GoldTradedDisplay:SetPoint("BOTTOMRIGHT", ProEnchantersWorkOrderFrame.closeBg,
         "BOTTOMRIGHT", -15, 0)
 end
@@ -2529,7 +2529,142 @@ local function PEGetCoinText(amount)
     return string.format("%dg %ds %dc", floor(amount / 10000), floor((amount % 10000) / 100), amount % 100)
 end
 
-function PEdoTrade()
+
+function PETradeExpense(expense, customerName)
+    -- expense is already checked for being "" in the calling function
+    if expense == nil then
+        return
+    end
+
+    local totalAmt = 0
+    local amountG = 0
+    local amountS = 0
+    local amountC = 0
+
+    -- Convert input to lowercase
+    local expenseString = string.lower(tostring(expense))
+
+    -- Replace full currency names with their abbreviations
+    expenseString = expenseString:gsub("gold", "g")
+    expenseString = expenseString:gsub("silver", "s")
+    expenseString = expenseString:gsub("copper", "c")
+
+    -- Remove whitespace
+    expenseString = expenseString:gsub("%s+", "")
+
+    -- Remove punctuation and symbols, keeping periods and letters
+    expenseString = expenseString:gsub("[^%w%.]", "")
+
+    -- Validate and remove unnecessary letters
+    -- Unknown letters are only accepted when they appear before
+    -- another digit, allowing inputs such as k3l5q2s9r5g.
+    local cleanedString = ""
+    local stringLength = #expenseString
+
+    for i = 1, stringLength do
+        local char = expenseString:sub(i, i)
+
+        if char:match("%d") or char == "." or char == "g" or char == "s" or char == "c" then
+            cleanedString = cleanedString .. char
+
+        elseif char:match("%a") then
+            -- Check whether another digit appears later in the string
+            local hasFollowingDigit = false
+
+            for j = i + 1, stringLength do
+                if expenseString:sub(j, j):match("%d") then
+                    hasFollowingDigit = true
+                    break
+                end
+            end
+
+            if not hasFollowingDigit then
+                print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+                return
+            end
+        end
+    end
+
+    -- Collapse repeated currency letters (ggg -> g, sss -> s, etc.)
+    cleanedString = cleanedString:gsub("g+", "g")
+    cleanedString = cleanedString:gsub("s+", "s")
+    cleanedString = cleanedString:gsub("c+", "c")
+
+    -- If no currency letters exist, treat the entire amount as gold
+    if not cleanedString:find("[gsc]") then
+        local goldAmount = tonumber(cleanedString)
+
+        if goldAmount == nil then
+            print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+            return
+        end
+
+        totalAmt = math.floor(goldAmount * 10000 + 0.5)
+
+    else
+        -- Extract individual number/currency combinations
+        local position = 1
+        local foundAmount = false
+
+        while position <= #cleanedString do
+            -- Find the next group of digits, optionally containing a decimal
+            local remainingString = cleanedString:sub(position)
+            local numberString = remainingString:match("^(%d+%.?%d*)")
+
+            if not numberString then
+                print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+                return
+            end
+
+            -- Find the currency letter immediately following the number
+            position = position + #numberString
+
+            local currency = cleanedString:sub(position, position)
+
+            if currency ~= "g" and currency ~= "s" and currency ~= "c" then
+                print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+                return
+            end
+
+            local amount = tonumber(numberString)
+
+            if amount == nil then
+                print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+                return
+            end
+
+            -- Add the amount to the appropriate currency total
+            if currency == "g" then
+                amountG = amountG + amount * 10000
+            elseif currency == "s" then
+                amountS = amountS + amount * 100
+            elseif currency == "c" then
+                amountC = amountC + amount
+            end
+
+            foundAmount = true
+            position = position + 1
+        end
+
+        if not foundAmount then
+            print(RED .. "Failed to convert expense amount, please use expense popup to add to work order." .. ColorClose)
+            return
+        end
+
+        -- Combine everything into raw copper
+        totalAmt = math.floor(amountG + amountS + amountC + 0.5)
+    end
+
+    -- Add the total expense to the customer's information
+    AddTradeLine(customerName, YELLOW .. "EXPENSE: " .. ColorClose .. "-" .. PEGetCoinText(totalAmt))
+    PEGoldTraded = PEGoldTraded - totalAmt
+    UpdateTradeHistory(customerName)
+    UpdateGoldTraded()
+    print("Added expense: " .. PEGetCoinText(totalAmt) .. " to work order for: " .. customerName)
+end
+
+
+function PEdoTrade(expense)
     local traded = false
     local customerName = PEtradeWho
     customerName = string.lower(customerName)
@@ -2566,10 +2701,16 @@ function PEdoTrade()
             end
             CreateCusWorkOrder(customerName)
         end
+
         if ProEnchantersCharOptions["WorkWhileClosed"] == true then
             OnTheClock = true
         elseif ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
             OnTheClock = true
+        end
+
+        -- Add Expense
+        if expense ~= "" then
+            PETradeExpense(expense, customerName)
         end
 
         if PlayerMoney > 0 then
@@ -4283,7 +4424,7 @@ function PEPopupButtonHandler(index, button)
             PERemoveFromPopUpQueue(index)
         end
 
-    elseif popupType == "expense" then -- Bookmark
+    elseif popupType == "expense" then
         if button == 1 then -- Expense
             local cusName = string.lower(ProEnchantersPopupLog[index].name)
 
@@ -4404,7 +4545,7 @@ function PEPopUpLoad(force, index)
     end
 
     if ProEnchantersOptions["AlwaysNewestPopup"] == false then
-        if ProEnchantersPopupFrame:IsShown() then -- This breaks the next/prev buttons too, need to fix
+        if ProEnchantersPopupFrame:IsShown() then
             if force ~= true then
                 return
             end
@@ -4462,11 +4603,11 @@ function PEAddToPopUpQueue(popupType,name,msg)
                 if popupType == "invite" then
                     local existingmsg = t.msg
                     if existingmsg == msg then
-                        print("Duplicate Popup avoided")
+                        --print("Duplicate Popup avoided")
                         return "duplicate"
                     end
                 else
-                    print("Duplicate Popup avoided")
+                    --print("Duplicate Popup avoided")
                     return "duplicate"
                 end
             end

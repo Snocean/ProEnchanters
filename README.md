@@ -4,7 +4,12 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
-## Update 13.1
+## Update 13.3
+- **New** Expense checkbox on trade window enables an expense field. This way you can add an expense amount if you know a mat costs 10g and have it balance your work order out with it for better gold tracking without having to use the main window to load the expense pop up. ONLY supports expensing a negative amount, for gold additions to work orders they are tracked during the trade already or using the expense Popup window with the addition button.
+- **Fixed** Buttons on main window overlapping when your gold session amount becomes too large (what a good problem to have though!)
+- **Fixed** PROFLINKALT2 not being properly replaced in messages due to PROFLINKALT being detected first
+
+## Update 13.1.1
 - **New** Created a Pro Enchanters pop up system. Pop ups now queue into a window of similar size to the default blizzard wow pop up but in it's own window with the ability to cycle through pop ups to help stop one pop up from overwriting the other for potential customers and conflicts with enchant overwrites/pop up invites/other pop ups. PE Addon popups like potential customer pop up, custom requests, the new expense pop up, and delayed work order pop ups work through this system. Regular blizzard pop ups still function the normal way. Does not close on escape which is the same as blizzards own pop ups, though I might change this so that it does.
 - **New** Button on main window to open the Popup window
 - **New** Checkbox setting that allows pop ups to always show the newest one rather than sitting on the current pop up while the pop up screen is open. By default when the pop up window is open, if a new pop up from an invite is added it will be added to the end of the queue but the pop up window won't change to the new one. Turning on this setting will always force the newest potential customer pop up to display. Note that buttons that would manually change the displayed pop up such as Next, Prev, Custom Request, Expense will force the pop up to change regardless of this setting.
@@ -15,7 +20,8 @@ If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send 
 - **Changed** Trade buttons no longer load on the trade window when WWC is off and the main window is open. Either open the main window or enable WWC to enable the trade buttons. If you want the trade button functionality but don't want to invite players you can turn on WWC and PI at the same time.
 - **Fixed** Work orders scrolling out of frame depending on the height of the main window. When the window auto scrolls to the work orders now it should only scroll as far as needed to display it at the bottom of the frame.
 - **Fixed** Custom requests created while a work order was not open would not visually open the work order.
-- **Fixed** Few enchants had out dated stat values in the addon, updated to new stats (Minor all stats, cloak def, etc)
+- (13.1) **Fixed** Few enchants had out dated stat values in the addon, updated to new stats (Minor all stats, cloak def, etc)
+- (13.1.1) **Removed** "Duplicate Pop up" printout
 
 ## Update 12.6
 - **Fixed** Custom Request button works again, work order needs to already be created, works a little weird if you try to add a custom request to a non-existent work order. Will fix in the future.

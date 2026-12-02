@@ -87,14 +87,6 @@ function PEExpandMessageVariables(text)
 		local replacement = GetLocationText()
 		text = string.gsub(text, "LOCATION", function() return replacement end)
 	end
-	if string.find(text, "PROFLINKALT", 1, true) then
-        local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["AltProfessionLink"] or ""
-        if replacement == "" and not altProfessionLinkHintShown then
-            altProfessionLinkHintShown = true
-            print("|cFF800080ProEnchanters|r: PROFLINKALT stays empty until you open one of your supported profession windows once on this character.")
-        end
-        text = string.gsub(text, "PROFLINKALT", function() return replacement end)
-    end
 	if string.find(text, "PROFLINKALT2", 1, true) then
         local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["AltProfessionLink2"] or ""
         if replacement == "" and not altProfessionLink2HintShown then
@@ -102,6 +94,14 @@ function PEExpandMessageVariables(text)
             print("|cFF800080ProEnchanters|r: PROFLINKALT2 stays empty until you open your second non-Enchanting profession window once on this character.")
         end
         text = string.gsub(text, "PROFLINKALT2", function() return replacement end)
+    end
+    if string.find(text, "PROFLINKALT", 1, true) then
+        local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["AltProfessionLink"] or ""
+        if replacement == "" and not altProfessionLinkHintShown then
+            altProfessionLinkHintShown = true
+            print("|cFF800080ProEnchanters|r: PROFLINKALT stays empty until you open one of your supported profession windows once on this character.")
+        end
+        text = string.gsub(text, "PROFLINKALT", function() return replacement end)
     end
 	if string.find(text, "PROFLINK", 1, true) then
 		local replacement = ProEnchantersCharOptions and ProEnchantersCharOptions["EnchantingProfessionLink"] or ""
