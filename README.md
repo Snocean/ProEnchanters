@@ -6,6 +6,10 @@ If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send 
 
 ## Update 13.3
 - **New** Expense checkbox on trade window enables an expense field. This way you can add an expense amount if you know a mat costs 10g and have it balance your work order out with it for better gold tracking without having to use the main window to load the expense pop up. ONLY supports expensing a negative amount, for gold additions to work orders they are tracked during the trade already or using the expense Popup window with the addition button.
+- **New** Added tooltips to the checkboxes on the trade window for information on what they do
+- **Changed** Setting to enable trade buttons to always load even if WWC is off and the main window is closed, by default this is set to true. Disabling this makes it so the trade window buttons only load when WWC is on or the main window is open. There is still an option which fully disables the buttons even if the main window is open or WWC is on which will overrule this new option. This allows three versions, either the buttons and trade info always show, show only when WWC is on or main window is open, or never show.
+- **Changed** revamped some trade display stuff to make room for the new Expense checkbox
+- **Fixed** Crafting mode enchanting variable mismatch
 - **Fixed** Buttons on main window overlapping when your gold session amount becomes too large (what a good problem to have though!)
 - **Fixed** PROFLINKALT2 not being properly replaced in messages due to PROFLINKALT being detected first
 
