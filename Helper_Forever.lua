@@ -1076,7 +1076,8 @@ function LinkMissingMats(enchantID, customerName)
                 local _, itemLink = C_Item.GetItemInfo(tonumber(itemId))
                 material = itemLink or C_Item.GetItemNameByID(tonumber(itemId)) or materialName
             end
-            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
+            local totalQty = (tonumber(quantity.q) or 0) + (tonumber(quantity.r) or 0)
+            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received / " .. totalQty .. " total)")
         end
         if #items == 0 then
             return
@@ -1309,7 +1310,8 @@ function LinkAllMissingMats(customerName)
         local items = {}
         for itemId, quantity in pairs(missingMats) do
             local material = select(2, C_Item.GetItemInfo(itemId)) or tostring(itemId)
-            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
+            local totalQty = (tonumber(quantity.q) or 0) + (tonumber(quantity.r) or 0)
+            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received / " .. totalQty .. " total)")
         end
         if #items == 0 then
             return
