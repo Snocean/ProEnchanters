@@ -5063,10 +5063,25 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["WhisperMats"] = self:GetChecked()
 	end)
 
+	-- Create a header for listing each mat/enchant on its own chat line
+	local OneItemPerLineHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	OneItemPerLineHeader:SetFontObject(UIFontBasic)
+	OneItemPerLineHeader:SetPoint("TOPLEFT", WhisperMatsHeader, "TOPLEFT", 0, -30)
+	OneItemPerLineHeader:SetText("List each mat / enchant on its own chat line when announcing lists?")
+
+	local OneItemPerLineCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	OneItemPerLineCb:SetPoint("LEFT", OneItemPerLineHeader, "RIGHT", 10, 0)
+	OneItemPerLineCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	OneItemPerLineCb:SetHitRectInsets(0, 0, 0, 0)
+	OneItemPerLineCb:SetChecked(ProEnchantersOptions["OneItemPerLine"])
+	OneItemPerLineCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["OneItemPerLine"] = self:GetChecked()
+	end)
+
 	-- Escape closes main window toggle
 	local EscCloseHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	EscCloseHeader:SetFontObject(UIFontBasic)
-	EscCloseHeader:SetPoint("TOPLEFT", WhisperMatsHeader, "TOPLEFT", 0, -30)
+	EscCloseHeader:SetPoint("TOPLEFT", OneItemPerLineHeader, "TOPLEFT", 0, -30)
 	EscCloseHeader:SetText("Close main window on Escape press?")
 
 
@@ -10688,6 +10703,10 @@ function CreateCusWorkOrder(customerName, bypass)
 		local lowercusName = string.lower(cusName)
 		if IsShiftKeyDown() then -- Link All Enchants Requested to player via party or whisper
 			local allEnchReq = GetAllReqEnchNoLink(customerName)
+			if ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+				PESendAnnounceList(cusName, "All Enchants Req:", allEnchReq)
+				return
+			end
 			if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
 				for i, enchsString in ipairs(allEnchReq) do
 					if i == 1 then
@@ -10758,6 +10777,10 @@ function CreateCusWorkOrder(customerName, bypass)
 		else -- Link All Mats Requested to player via party or whisper
 			local allmatsReq = GetAllReqMats(customerName)
 			if allmatsReq == "" then
+				return
+			end
+			if ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+				PESendAnnounceList(cusName, "All Mats Needed:", allmatsReq)
 				return
 			end
 			if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
@@ -12750,6 +12773,11 @@ local function OnAddonLoaded()
 		ProEnchantersOptions["WhisperMats"] = false
 	else
 		ProEnchantersOptions["WhisperMats"] = ProEnchantersOptions["WhisperMats"]
+	end
+
+	-- Off by default: announce lists one item per line only when the player opts in
+	if ProEnchantersOptions["OneItemPerLine"] ~= true then
+		ProEnchantersOptions["OneItemPerLine"] = false
 	end
 
 	if ProEnchantersOptions["SimplifyTips"] ~= false then

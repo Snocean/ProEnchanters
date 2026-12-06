@@ -4,6 +4,9 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
+## Upcoming
+- **New** Opt-in setting (**off by default**): *"List each mat / enchant on its own chat line when announcing lists?"* (`ProEnchantersOptions.OneItemPerLine`). When enabled, **Req Mats** (requested mats & Shift+Click requested enchants), **Announce current missing mats**, and single-enchant missing-mat links send a header followed by sorted `- <item>` lines, paced through a rate-limit-safe FIFO chat queue.
+
 ## Update 13.3
 - **New** Expense checkbox on trade window enables an expense field. This way you can add an expense amount if you know a mat costs 10g and have it balance your work order out with it for better gold tracking without having to use the main window to load the expense pop up. ONLY supports expensing a negative amount, for gold additions to work orders they are tracked during the trade already or using the expense Popup window with the addition button.
 - **New** Added tooltips to the checkboxes on the trade window for information on what they do

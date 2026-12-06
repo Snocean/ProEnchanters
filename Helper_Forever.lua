@@ -514,6 +514,14 @@ function GetAllReqMats(customerName)
             end
 
             -- Convert the totalMaterials table back into a string
+            if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true then
+                for material, quantity in pairs(totalMaterials) do
+                    local itemId = material:match(":(%d+):")
+                    local itemName = (itemId and select(2, C_Item.GetItemInfo(itemId))) or material
+                    table.insert(AllMatsReq, quantity .. "x " .. itemName)
+                end
+                return AllMatsReq
+            end
             local itemcount = 1
             currentString = ""
             for material, quantity in pairs(totalMaterials) do
@@ -597,6 +605,15 @@ function GetAllReqEnchNoLink(customerName)
 
             -- Get the total materials required for each enchantment
             local AllEnchReq = {}
+            if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true then
+                for enchantID, count in pairs(enchantCounts) do
+                    local enchName, enchStats = GetEnchantName(enchantID)
+                    local enchNameShort = stringshorten(enchName)
+                    local enchComplete = enchNameShort .. enchStats
+                    table.insert(AllEnchReq, count .. "x " .. enchComplete)
+                end
+                return AllEnchReq
+            end
             local currentString = ""
             for enchantID, count in pairs(enchantCounts) do
                 local enchName, enchStats = GetEnchantName(enchantID)
@@ -1050,6 +1067,25 @@ function LinkMissingMats(enchantID, customerName)
     -- For each in missingMats do the 1-5 max per line then new line etc before whispering or sending message, also figure out a way to include a button or hook last pressed secureaction button and if enchant click failed generate the linkmissingmats based on the enchantID of the spell button?
     missingMats = ProEnchantersGetSingleMatsDiff(customerName, enchantID) or {}
 
+    if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+        local items = {}
+        for materialName, quantity in pairs(missingMats) do
+            local itemId = tostring(materialName):match(":(%d+):")
+            local material = materialName
+            if itemId then
+                local _, itemLink = C_Item.GetItemInfo(tonumber(itemId))
+                material = itemLink or C_Item.GetItemNameByID(tonumber(itemId)) or materialName
+            end
+            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
+        end
+        if customerName then
+            PESendAnnounceList(customerName, "Mat's Missing for " .. enchantName .. ":", items)
+        else
+            print("No Customer Name found")
+        end
+        return
+    end
+
     -- Convert the totalMaterials table back into a string
     local itemcount = 1
     currentString = ""
@@ -1261,6 +1297,20 @@ function LinkAllMissingMats(customerName)
 
     if check >= 1 then
         --print(missingMats[1])
+        return
+    end
+
+    if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+        local items = {}
+        for itemId, quantity in pairs(missingMats) do
+            local material = select(2, C_Item.GetItemInfo(itemId)) or tostring(itemId)
+            table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
+        end
+        if customerName then
+            PESendAnnounceList(customerName, "Mat's still missing:", items)
+        else
+            print("No Customer Name found")
+        end
         return
     end
 

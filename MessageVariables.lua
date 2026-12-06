@@ -119,6 +119,141 @@ function PESendChatMessage(text, ...)
 	return blizzardSendChatMessage(PEExpandMessageVariables(text), ...)
 end
 
+-- FIFO rate-limit queue for multi-line announcements (e.g. one-item-per-line mode).
+-- Sends up to PE_CHAT_BURST_LIMIT lines immediately, then paces remaining lines
+-- so multi-item work orders do not hit chat throttling or drop trailing lines.
+local PE_CHAT_BURST_LIMIT = 3
+local PE_CHAT_LINE_INTERVAL = 0.35
+local PE_CHAT_BURST_RESET_DELAY = 1.5
+local peChatQueue = {}
+local peChatTimerActive = false
+local peChatDraining = false
+local peChatBurstUsed = 0
+local peChatBurstResetGen = 0
+
+local function ScheduleBurstReset()
+	peChatBurstResetGen = peChatBurstResetGen + 1
+	local gen = peChatBurstResetGen
+	C_Timer.After(PE_CHAT_BURST_RESET_DELAY, function()
+		if gen == peChatBurstResetGen and not peChatTimerActive then
+			peChatBurstUsed = 0
+		end
+	end)
+end
+
+local function DrainChatQueue()
+	if peChatTimerActive or peChatDraining then
+		return
+	end
+	if not (C_Timer and C_Timer.After) then
+		peChatDraining = true
+		while #peChatQueue > 0 do
+			local entry = table.remove(peChatQueue, 1)
+			PESendChatMessage(entry.text, entry.chatType, nil, entry.target)
+		end
+		peChatDraining = false
+		return
+	end
+
+	peChatDraining = true
+	while #peChatQueue > 0 and peChatBurstUsed < PE_CHAT_BURST_LIMIT do
+		local entry = table.remove(peChatQueue, 1)
+		peChatBurstUsed = peChatBurstUsed + 1
+		PESendChatMessage(entry.text, entry.chatType, nil, entry.target)
+	end
+	peChatDraining = false
+
+	if #peChatQueue > 0 then
+		peChatTimerActive = true
+		peChatBurstResetGen = peChatBurstResetGen + 1
+		local onTick
+		onTick = function()
+			local entry = table.remove(peChatQueue, 1)
+			if entry then
+				PESendChatMessage(entry.text, entry.chatType, nil, entry.target)
+			end
+			if #peChatQueue > 0 then
+				C_Timer.After(PE_CHAT_LINE_INTERVAL, onTick)
+			else
+				peChatTimerActive = false
+				ScheduleBurstReset()
+			end
+		end
+		C_Timer.After(PE_CHAT_LINE_INTERVAL, onTick)
+	elseif peChatBurstUsed > 0 then
+		ScheduleBurstReset()
+	end
+end
+
+-- Enqueues a list of chat lines and dispatches them through the paced FIFO queue.
+function PESendChatLines(lines, chatType, target)
+	if type(lines) ~= "table" then
+		return
+	end
+	for _, line in ipairs(lines) do
+		if type(line) == "string" and line ~= "" then
+			table.insert(peChatQueue, { text = line, chatType = chatType, target = target })
+		end
+	end
+	if #peChatQueue > 0 then
+		DrainChatQueue()
+	end
+end
+
+local function GetAnnounceSortKey(entry)
+	local linked = string.match(entry, "%[(.-)%]")
+	return string.lower(linked or entry)
+end
+
+-- Formats an announcement header + sorted "- <item>" lines and sends via the
+-- addon's standard customer routing (WhisperMats > Party/Raid > Whisper > Party/Raid).
+function PESendAnnounceList(customerName, headerText, items)
+	if not items or #items == 0 then
+		return
+	end
+
+	local sortedItems = {}
+	for _, item in ipairs(items) do
+		if type(item) == "string" and item ~= "" then
+			table.insert(sortedItems, item)
+		end
+	end
+	if #sortedItems == 0 then
+		return
+	end
+
+	table.sort(sortedItems, function(a, b)
+		local keyA = GetAnnounceSortKey(a)
+		local keyB = GetAnnounceSortKey(b)
+		if keyA ~= keyB then
+			return keyA < keyB
+		end
+		return string.lower(a) < string.lower(b)
+	end)
+
+	local hasName = type(customerName) == "string" and customerName ~= ""
+	local chatType, target, namePrefix
+	if ProEnchantersOptions and ProEnchantersOptions["WhisperMats"] == true and hasName then
+		chatType, target, namePrefix = "WHISPER", customerName, ""
+	elseif hasName and CheckIfPartyMember and CheckIfPartyMember(customerName) == true then
+		chatType = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
+		target = nil
+		namePrefix = (CapFirstLetter and CapFirstLetter(customerName) or customerName) .. " "
+	elseif hasName then
+		chatType, target, namePrefix = "WHISPER", customerName, ""
+	else
+		chatType = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
+		target = nil
+		namePrefix = ""
+	end
+
+	local lines = { namePrefix .. headerText }
+	for _, item in ipairs(sortedItems) do
+		table.insert(lines, "- " .. item)
+	end
+	PESendChatLines(lines, chatType, target)
+end
+
 -- Keeps the link of the player's own Enchanting whenever the Professions window
 -- shows it (not a linked profession from chat, not a guild crafter list).
 local function RememberProfessionLink()
