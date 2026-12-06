@@ -4,6 +4,73 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
+## Update 14.1
+- **New** Option (Settings > Messages > How messages are sent) to list each mat / enchant on its own chat line when announcing lists via the "Req Mats" button on work orders, enchants show as clickable links. Off by default. Thanks to the PR #24 contributor!
+- **New** Enchant buttons show a colour-coded icon for the item slot, coloured by the enchant's main stat.
+- **Changed** The Enchants window's "Default" sort now lists enchants by required skill level, highest first, then alphabetically.
+- **Changed** The Sort dropdown now shows a check mark next to the current sort option.
+- **Changed** Gold Per Hour "Trades with tips" is now "Customers that tipped". Each customer counts once per session if they received an enchant, no matter how many trades or tips it took. A tip without an enchant isn't counted.
+- **Changed** Gold Per Hour now starts on the session's first tip OR first enchant on a customer's item, so a few customers in a row who don't tip no longer push your session start back.
+- **Changed** The Enchants window now stays minimized when you close and re-open the main window (and after a /reload), until you click ">" to bring it back.
+- **Changed** Shift+Rightclick on the minimap / addon compartment button (and /pe reset) now also brings back a minimized Enchants window.
+- **Fixed** Custom Request and Add Expense buttons did nothing if that customer already had one of those popups, they now open the existing popup.
+
+## Update 14.0
+- **New** Settings window revamp: settings are now split into tabs (General, Invites, Messages, Trades & Enchants) instead of one long list. Sounds, Triggers and Filters, Whisper !Commands and Colors now open inside the settings window with a "< Back to Settings" button, and the window remembers the last tab you used. All the settings themselves work exactly the same as before.
+- **New** Colors window revamp: click a color swatch to pick a color from the color wheel (right-click a swatch to reset it to default), or type the R G B numbers in. Includes a live preview of the addon, a transparency slider and a "Reload to apply" button.
+- **New** 12 color presets: Default, Red, Green, Blue, Purple, Light, Dark, Blizzard, Royal, Emerald, Arcane and Slate. Each preset button shows its own title bar color.
+- **New** Custom color preset: right-click the Custom button to save your current colors to it, left-click it to apply them.
+- **New** /pedata: click a work order row to delete that work order from your history (asks to confirm first). Handy for cleaning up broken entries.
+- **New** /petradedebug prints what the addon records during each trade, use this if a trade ever logs incorrectly and send me the output.
+- **Changed** Mats you supply yourself are no longer counted as owed by the customer. When an enchant is done, the customer's traded mats are used first and stop at 0, anything else (Use All Mats, BoP mats, or enchants cast without their mats) is on you, so their next traded mats stay theirs.
+- **Changed** Invite words now only trigger at the start of a word: with "inv", "inv" / "need invite" / "invite me please" invite but "!inv" / "binv" don't. With "!inv", "!inv" / "!invite" / "please !inv" invite but "inv me" / "!!inv" don't.
+- **Changed** Invite words now save as you type, so a /reload before pressing Enter no longer loses the change. Capital letters in invite words now work too.
+- **Fixed** Trades sometimes being logged without a customer name or with missing items/gold, the addon lost track of who you were trading with as the trade window closed. Trades with no name show as "(no name)" in /pedata.
+- **Fixed** Gold Per Hour "Trades with tips" showed every trade as having a tip, trades without a tip are now counted properly.
+- **Fixed** When someone enchants your item while you hand them items, your items were logged as enchants instead of OUT.
+- **Fixed** Lua error at the end of almost every completed trade.
+- **Fixed** Essence conversion in the trade window miscounting the customer's essences when you carry some of your own, and a Lua error that stopped the buttons refreshing after converting.
+- **Fixed** Clearing the invite words box showed it blank when reopened instead of the "whisper invites disabled" message.
+- **Fixed** New installs now start with the actual Default color scheme (window borders were lavender instead of near black).
+- **Fixed** Title and bottom bars covering the window borders on all windows.
+
+## 13.9 Beta
+- **Changed** The lines within /pedata after clicking on an enchant can now be clicked on to delete the work order to balance your data. Currently no way to add a gold trade event, this only deletes.
+- **Potential fix** Trades were sometimes not logging players items/gold traded due to a logic issue where the name was lost on trade window updates. The name should now be saved and persistent until the trade is accepted making trade logging more reliable. /petradedebug shows the output of the players name and relevant info for logging.
+
+## Update 13.8.1
+- **New** /pedata -> Opens a list that shows how many of each enchant you've done, ordered by most popular, and includes gold earned on average per work order with those enchants. Ignores work orders with multiple enchant types as one expensive enchant and one cheap enchant with 1 big tip would skew those numbers. 
+- **13.8.1 Changed** The pedata window now lets you click on the enchants to load up a view of the work orders that are showing up so you can go through to look at outliers.
+- **New** Shopping List support for TSM, /pelist addon will show current setting and /pelist addon CMD, replaced with one of the following: auto|auctionator|tsm|both
+- As TSM does not allow a direct import of a shopping list (to my knowledge) PE will instead open up a copy-able search string for you to copy and paste into TSM. Auto is the default and Auto defaults to Auctionator first, TSM second
+- *To be added* Options to automaically create work order shopping lists when enchants are added and options for the Favorites shopping lists to be automatically created
+- **Changed** Gold Per Hour window now resizes to the longest line, it realistically it'll only get slightly bigger when you hit total gold tips of 1, 10, 100, 1000 for the session
+
+## Update 13.7
+- **New** Customer shopping lists based on requested enchants: Right click the Customers name on the work order to create the shopping list
+- **Potential fix** Addon mat tracking failing when intaking a large amount of materials from multiple customers causing the enchant buttons to fail
+- **Changed** BoP mats should now display at the bottom of the list of materials below the trade window
+
+## Update 13.6
+- **New** Shopping list creation. use */pelist each* or */pelist combined* to create an Auctionator shopping list of your favorite enchants. You can also do */pelist all* to create a shopping list of all enchant reagents omitting BoP and things like vials and thorium bar and rods. */pelist clear* removes all the generated lists.
+- **New** /pealtreset to reset your professionlinks for PROFLINKALT and PROFLINKALT2. Use this is you drop any of your professions and learn a new one so that you can use the message variables again with the new profession.
+- **New** Gold per Hour window, hovering the Gold Log button on the main window will show it on the screen while hovered, right clicking the gold log button will make it appear on the screen even when not hovering
+
+## Update 13.5.1
+- **Fix** All customers mats were being used to enable trade window buttons
+
+## Update 13.5
+- **New** BoP mats are now always included in Enchant Availability checks without requiring the Use All Mats checkbox. 
+- **Changed** Trade window buttons should now always show active buttons before announce buttons regardless of if they are in the favorites or not
+
+## Update 13.4
+- **New** Trade window buttons are now searchable, the "Refresh Buttons" has been changed to a Search field and is a plain text search for any text showing on the button, search by enchant name or by stats dispalyed on the button: "fiery" shows enchant fiery or "7 agi" shows all the enchants that apply 7 agi
+- **Change** Loading the trade window buttons now prioritizes your favorites first
+
+## Update 13.3.1
+- **Changed** PI (Pause Invites) checkbox now also applies to Invite keywords, not just potential customer invites
+- **Changed** Work orders should now open on trade show regardless of if you've traded with the person previously. This should fix the issue where trade window buttons were not showing properly, if it does not please let me know so I can investigate further.
+
 ## Update 13.3
 - **New** Expense checkbox on trade window enables an expense field. This way you can add an expense amount if you know a mat costs 10g and have it balance your work order out with it for better gold tracking without having to use the main window to load the expense pop up. ONLY supports expensing a negative amount, for gold additions to work orders they are tracked during the trade already or using the expense Popup window with the addition button.
 - **New** Added tooltips to the checkboxes on the trade window for information on what they do

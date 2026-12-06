@@ -3,7 +3,7 @@
 local print = PEPrint or print
 
 -- First Initilizations
-local version = "v13.3"
+local version = "v14.1"
 ProEnchantersOptions = ProEnchantersOptions or {}
 ProEnchantersCharOptions = ProEnchantersCharOptions or {}
 ProEnchantersLog = ProEnchantersLog or {}
@@ -186,6 +186,7 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 					ProEnchantersWorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
 					ProEnchantersWorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
 				end
+				PERestoreEnchantsFrame()
 				print("|cFF800080ProEnchanters|r: Frame position and size have been reset.")
 			else
 				ProEnchantersCharOptions["WorkWhileClosed"] = not ProEnchantersCharOptions["WorkWhileClosed"]
@@ -843,37 +844,6 @@ local function createWorkOrderButton(menuButton, contextData)
 	end)
 end
 
---[[local function recursiveExpand(t, indent, seen)
-	indent = indent or 0
-	seen = seen or {}
-	local pad = string.rep("  ", indent)
-
-	if seen[t] then
-		print(pad .. "<already visited>")
-		return
-	end
-	seen[t] = true
-
-	local count = 0
-	for _ in pairs(t) do
-		count = count + 1
-	end
-
-	if count > 30 then
-		print(pad .. "<table too big (" .. count .. " entries)>")
-		return
-	end
-
-	for key, value in pairs(t) do
-		if type(value) == "table" then
-			print(pad .. tostring(key) .. ":")
-			recursiveExpand(value, indent + 1, seen)
-		else
-			print(pad .. tostring(key) .. " = " .. tostring(value))
-		end
-	end
-end]]
-
 local function createTempIgnoreButton(menuButton, contextData)
 	--recursiveExpand(contextData)
 	--DevTools_Dump(contextData)
@@ -1334,7 +1304,8 @@ PESupporters = {
 	"Ratakor",
 	"Stanfordlouie",
 	"Sativa",
-	"Lyssaril"
+	"Lyssaril",
+	"Mimlolz"
 }
 
 -- Filtered Words Table
@@ -1535,14 +1506,16 @@ local function createDropdown(opts)
 	LibDD:UIDropDownMenu_SetText(dropdown, default_val)
 	dd_title:SetText(title_text)
 
+	local selected_val = default_val -- the option in use gets the check mark when the menu opens
 	LibDD:UIDropDownMenu_Initialize(dropdown, function(self, level, _)
 		local info = LibDD:UIDropDownMenu_CreateInfo()
 		for key, val in pairs(menu_items) do
 			info.text = val;
-			info.checked = false
+			info.checked = tostring(val) == tostring(selected_val)
 			info.menuList = key
 			info.hasArrow = false
 			info.func = function(b)
+				selected_val = b.value
 				LibDD:UIDropDownMenu_SetSelectedValue(dropdown, b.value, b.value)
 				LibDD:UIDropDownMenu_SetText(dropdown, b.value)
 				b.checked = true
@@ -1731,6 +1704,13 @@ local function tooltipFormat(enchValue)
 		GameTooltip:Show()
 	end
 
+	if mouseFocus == "enchantButton6" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFYou need a set of mats for " .. enchValue .. " in your bags to enchant during this trade|r")
+		GameTooltip:Show()
+	end
+
 	if mouseFocus == "customerAllMats" then
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
@@ -1779,7 +1759,8 @@ local function tooltipFormat(enchValue)
 	if mouseFocus == "GoldTradedDisplay" then
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFOpen the Gold Traded Log|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft Click: Open the Gold Traded Log|r")
+		GameTooltip:AddLine("|cFFFFFFFFRight Click: Show/Hide Gold Per Hour tracker|r")
 		GameTooltip:Show()
 	end
 
@@ -1828,7 +1809,8 @@ local function tooltipFormat(enchValue)
 	if mouseFocus == "customerTitleButton" then
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFSet as current focused work order|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft Click: Set as current focused work order|r")
+		GameTooltip:AddLine("|cFFFFFFFFRight Click: Generate Auctionator shopping list|r")
 		GameTooltip:Show()
 	end
 
@@ -1996,6 +1978,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	enchantsShowButton:SetNormalFontObject("GameFontHighlight")
 	enchantsShowButton:SetHighlightFontObject("GameFontNormal")
 	enchantsShowButton:SetScript("OnClick", function()
+		ProEnchantersOptions["EnchantsFrameHidden"] = false -- remembered: the Enchants window is back
 		enchantsShowButton:Hide()
 		ProEnchantersWorkOrderEnchantsFrame:Show()
 		RepositionEnchantsFrame(ProEnchantersWorkOrderEnchantsFrame)
@@ -2016,7 +1999,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	end)
 	pauseInvCb:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Pause Invites")
+		GameTooltip:AddLine("Pause All Addon Invites")
 		GameTooltip:Show()
 	end)
 	pauseInvCb:SetScript("OnLeave", function(self)
@@ -2102,11 +2085,11 @@ function ProEnchantersCreateWorkOrderFrame()
 	newcustomerBg:SetPoint("TOPLEFT", WorkOrderFrame, "TOPLEFT", 0, -25)
 	newcustomerBg:SetPoint("TOPRIGHT", WorkOrderFrame, "TOPRIGHT", 0, -25)
 
-	local newcustomerBorder = WorkOrderFrame:CreateTexture(nil, "OVERLAY")
+	local newcustomerBorder = WorkOrderFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	newcustomerBorder:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
 	newcustomerBorder:SetSize(440, 1)                         -- Adjust size as needed
-	newcustomerBorder:SetPoint("BOTTOMLEFT", newcustomerBg, "BOTTOMLEFT", 0, 0)
-	newcustomerBorder:SetPoint("BOTTOMRIGHT", newcustomerBg, "BOTTOMRIGHT", 0, 0)
+	newcustomerBorder:SetPoint("BOTTOMLEFT", newcustomerBg, "BOTTOMLEFT", 1, 0)
+	newcustomerBorder:SetPoint("BOTTOMRIGHT", newcustomerBg, "BOTTOMRIGHT", -1, 0)
 
 	local targetButton = CreateFrame("Button", "targetbutton", WorkOrderFrame, "SecureActionButtonTemplate")
 	targetButton:SetSize(60, 25)
@@ -2441,6 +2424,7 @@ function ProEnchantersCreateWorkOrderFrame()
 				frameInfo.Completed = true
 				frameInfo.Frame:Hide()
 				local customerName = frameInfo.Frame.customerName
+				PERemoveCustomerShoppingList(customerName)
 				--print(customerName)
 				local tradeLine = LIGHTGREEN ..
 					"---- End of Workorder# " .. frameInfo.Frame.frameID .. " ----" .. ColorClose
@@ -2476,11 +2460,15 @@ function ProEnchantersCreateWorkOrderFrame()
 	if wofSize < 240 then
 		GoldTradedDisplay:Hide()
 	end
-	GoldTradedDisplay:SetScript("OnEnter", function(self)
+	local GoldPerHourVisible = false
+	GoldTradedDisplay:SetScript("OnEnter", function(self) 
 		if ProEnchantersOptions["EnableTooltips"] == true then
 			mouseFocus = "GoldTradedDisplay"
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			tooltipFormat()
+		end
+		if GoldPerHourVisible == false then
+			ProEnchantersGoldPerHourFrame:Show()
 		end
 	end)
 
@@ -2489,10 +2477,25 @@ function ProEnchantersCreateWorkOrderFrame()
 			mouseFocus = ""
 			GameTooltip:Hide()
 		end
+		if GoldPerHourVisible == false then
+			ProEnchantersGoldPerHourFrame:Hide()
+		end
 	end)
-
-	GoldTradedDisplay:SetScript("OnClick", function()
-		ProEnchantersGoldFrame:Show()
+	
+	GoldTradedDisplay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	GoldTradedDisplay:SetScript("OnClick", function(self, button)
+		if button == "RightButton" then
+			GoldPerHourVisible = not GoldPerHourVisible
+			if GoldPerHourVisible then
+				ProEnchantersGoldPerHourFrame:Show()
+			elseif not self:IsMouseOver() then
+				ProEnchantersGoldPerHourFrame:Hide()
+			end
+			-- if you un-pin while still hovering, the frame stays up as a hover preview
+			-- and OnLeave hides it, because GoldPerHourVisible is false again
+		elseif button == "LeftButton" then
+			ProEnchantersGoldFrame:Show()
+		end
 	end)
 
 	WorkOrderFrame.GoldTradedDisplay = GoldTradedDisplay
@@ -2622,6 +2625,16 @@ function ProEnchantersCreateWorkOrderFrame()
 	titleButton:SetHighlightFontObject("GameFontNormal")
 
 	WorkOrderFrame:SetScript("OnShow", function()
+		-- The ">" button shows whenever the Enchants window was minimized with its "Enchants" button,
+		-- also after closing and re-opening the main window or a /reload
+		local showButton = ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.enchantsShowButton
+		if showButton then
+			if ProEnchantersOptions and ProEnchantersOptions["EnchantsFrameHidden"] == true then
+				showButton:Show()
+			else
+				showButton:Hide()
+			end
+		end
 		local currentHeight = WorkOrderFrame:GetHeight()
 		if currentHeight < 240 then -- If the work order frame is minimized, show it maximized
 			toggleWorkOrderFrameMinimize()
@@ -2704,9 +2717,9 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	filterBg:SetSize(230, 35)                              -- Adjust size as needed
 	filterBg:SetPoint("TOP", WorkOrderEnchantsFrame, "TOP", 0, -25)
 
-	local filterBgBorder = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
+	local filterBgBorder = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	filterBgBorder:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	filterBgBorder:SetSize(230, 1)                         -- Adjust size as needed
+	filterBgBorder:SetSize(228, 1)                         -- Adjust size as needed
 	filterBgBorder:SetPoint("BOTTOM", filterBg, "BOTTOM", 0, 0)
 
 	-- Create a header for the customer name input
@@ -2870,16 +2883,20 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	for k in pairs(CombinedEnchants) do
 		table.insert(keys, k)
 	end
+	-- Default order: the Enchanting skill needed to learn the enchant (CombinedEnchants[key].level), highest first,
+	-- then alphabetically by name. An enchant without a level goes to the bottom.
 	table.sort(keys, function(a, b)
-		local numA = tonumber(a:match("%d+"))
-		local numB = tonumber(b:match("%d+"))
-		if ProEnchantersWoWFlavor == "Vanilla" then
-			return numA < numB
-		else
-			return numA > numB
+		local levelA = tonumber(CombinedEnchants[a].level) or 0
+		local levelB = tonumber(CombinedEnchants[b].level) or 0
+		if levelA ~= levelB then
+			return levelA > levelB
 		end
+		local nameA, nameB = CombinedEnchants[a].name or a, CombinedEnchants[b].name or b
+		if nameA ~= nameB then
+			return nameA < nameB
+		end
+		return a < b
 	end)
-	-- Sorts the keys numerically based on the number in the ENCH key
 
 	enchantButtons = {}
 	function FilterEnchantButtons()
@@ -2981,9 +2998,11 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		-- Create a button
 		local spellId = CombinedEnchants[key].spell_id
 		local enchantInfoBtnBg =  ScrollChild:CreateTexture(nil, "OVERLAY")
-		enchantInfoBtnBg:SetTexture("Interface\\COMMON\\help-i.blp")
+		-- The slot's icon from the character window, in the colour of the enchant's main stat (PEEnchantSlotIcon,
+		-- Helper file). Hovering it still shows the enchant's tooltip.
+		PEApplyEnchantSlotIcon(enchantInfoBtnBg, key)
 		enchantInfoBtnBg:SetSize(20, 20) -- Adjust the size as needed
-		enchantInfoBtnBg:SetPoint("LEFT", enchantButtonBg, "LEFT", -4, 0)
+		enchantInfoBtnBg:SetPoint("BOTTOMLEFT", enchantButtonBg, "BOTTOMLEFT", 0, 0)
 		local enchantInfoBtn = CreateFrame("Button", key, ScrollChild)
 		enchantInfoBtn:SetSize(20, 30) -- Adjust the size as needed
 		enchantInfoBtn:SetPoint("LEFT", enchantButtonBg, "LEFT", 0, 0)
@@ -3084,6 +3103,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		enchantButton:SetScript("OnMouseUp", function(self, button)
 			local customerName = ProEnchantersCustomerNameEditBox:GetText()
 			customerName = string.lower(customerName)
+			local customerNameLwr = customerName
 			customerName = CapFirstLetter(customerName)
 			local reqEnchant = ench
 			local enchName, enchStats = GetEnchantName(reqEnchant)
@@ -3091,6 +3111,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 			if button == "RightButton" then
 				if ProEnchantersOptions.favorites[ench] == true then
 					ProEnchantersOptions.favorites[ench] = false
+					PEOnEnchantUnfavorited(ench)
 					enchantFavIcon:Hide()
 				else
 					ProEnchantersOptions.favorites[ench] = true
@@ -3281,7 +3302,16 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		end
 	end)
 
-	WorkOrderEnchantsFrame:SetScript("OnShow", function()
+	WorkOrderEnchantsFrame:SetScript("OnShow", function(self)
+		-- Minimized with its "Enchants" button: stays hidden whenever the main window opens
+		-- (minimap button, /pe, right-click menus, ...) until ">" on the main window brings it back
+		if ProEnchantersOptions and ProEnchantersOptions["EnchantsFrameHidden"] == true then
+			self:Hide()
+			if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.enchantsShowButton then
+				ProEnchantersWorkOrderFrame.enchantsShowButton:Show()
+			end
+			return
+		end
 		RepositionEnchantsFrame(WorkOrderEnchantsFrame)
 	end)
 
@@ -3350,8 +3380,12 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		if name == "" then
 			name = PEGetUnitName("player")
 		end
-		local index = PEAddToPopUpQueue("cusreq",name)
-        PEPopUpLoad(true, index)
+		-- already a Custom Request popup for this customer: open that one instead of doing nothing
+		local index, existingIndex = PEAddToPopUpQueue("cusreq",name)
+		if index == "duplicate" then
+			index = existingIndex
+		end
+		PEPopUpLoad(true, index)
 	end)
 
 	local cusExpenseButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
@@ -3383,8 +3417,12 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		if name == "" then
 			name = PEGetUnitName("player")
 		end
-		local index = PEAddToPopUpQueue("expense",name)
-        PEPopUpLoad(true, index)
+		-- already an Expense popup for this customer: open that one instead of doing nothing
+		local index, existingIndex = PEAddToPopUpQueue("expense",name)
+		if index == "duplicate" then
+			index = existingIndex
+		end
+		PEPopUpLoad(true, index)
 	end)
 
 	local titleButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
@@ -3697,7 +3735,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 						local width = craftableBtnInfo.button:GetTextWidth()
 						local widthpass = false
 						local FontReSize = FontSize
-						while widthpass == false do
+						while widthpass == false and FontReSize > 8 do
 							if LocalLanguage == "Chinese" or LocalLanguage == "Taiwanese" or LocalLanguage == "Korean" then
 								width = 194
 							end
@@ -3755,7 +3793,7 @@ local craftBg = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY")
 						local width = craftableBtnInfo.button:GetTextWidth()
 						local widthpass = false
 						local FontReSize = FontSize
-						while widthpass == false do
+						while widthpass == false and FontReSize > 8 do
 							if LocalLanguage == "Chinese" or LocalLanguage == "Taiwanese" or LocalLanguage == "Korean" then
 								width = 194
 							end
@@ -4372,6 +4410,7 @@ end
 			end
 			LoadCraftablesButtons()
 		else
+			ProEnchantersOptions["EnchantsFrameHidden"] = true -- remembered until ">" brings it back
 			WorkOrderEnchantsFrame:Hide()
 			ProEnchantersWorkOrderFrame.enchantsShowButton:Show()
 		end
@@ -4499,6 +4538,400 @@ autoSyncFrame:SetScript("OnEvent", function()
 		ApplyLearnedEnchants(GetLearnedSpellIdsFromSpellbook(), true)
 	end
 end)
+
+-- ---------------------------------------------------------------------------
+-- Settings window layout: a tab bar (General, Invites, Messages, Trades & Enchants) and one page per tab.
+-- Purely visual. ProEnchantersCreateOptionsFrame builds every checkbox, box and button exactly as before;
+-- this only moves them onto the tab pages and lines them up. No script or saved setting is touched.
+-- ---------------------------------------------------------------------------
+-- (no new file-level locals here: the main file is close to Lua's limit of 200)
+function PELayoutSettingsWindow(ui)
+	local PE_SETTINGS_WIDTH = 800
+	local PE_SETTINGS_HEIGHT = 490
+	local PE_SETTINGS_TABBAR = 30
+	local PE_SETTINGS_BODY = PE_SETTINGS_HEIGHT - 25 - PE_SETTINGS_TABBAR - 25 -- title, tabs, bottom bar
+	local PE_SETTINGS_COL = 24    -- left edge of the rows
+	local PE_SETTINGS_INDENT = 28 -- row text starts here, checkboxes sit in front of it
+	local PE_SETTINGS_TEXT_WIDTH = 775 - PE_SETTINGS_COL - PE_SETTINGS_INDENT - 40
+
+	local frame, scrollFrame, scrollChild = ui.frame, ui.scrollFrame, ui.scrollChild
+
+	-- Window: a little taller, with room for the tab bar under the title
+	frame:SetSize(PE_SETTINGS_WIDTH, PE_SETTINGS_HEIGHT)
+	ui.bgTexture:ClearAllPoints()
+	ui.bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
+	ui.bgTexture:SetSize(PE_SETTINGS_WIDTH, PE_SETTINGS_HEIGHT - 25)
+	scrollFrame:ClearAllPoints()
+	scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25 - PE_SETTINGS_TABBAR)
+	scrollFrame:SetSize(775, PE_SETTINGS_BODY)
+	ui.scrollBg:ClearAllPoints()
+	ui.scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -25 - PE_SETTINGS_TABBAR)
+	ui.scrollBg:SetSize(20, PE_SETTINGS_BODY)
+	scrollChild:SetSize(775, PE_SETTINGS_BODY)
+
+	-- Each tab: its rows, top to bottom.
+	--   heading: a new section title   check: text with its checkbox   input: text with its box or dropdown
+	--   block: something laid out on its own (bottom = the part the next row goes under)
+	local tabs = {
+		{
+			name = "General",
+			rows = {
+				{ heading = "Working" },
+				{ check = ui.WorkWhileClosed },
+				{ check = ui.AlwaysNewestPopup },
+				{ check = ui.UseTargetForWorkOrder },
+				{ heading = "Windows and display" },
+				{ check = ui.EscClose },
+				{ check = ui.TooltipsEnable },
+				{ check = ui.DisableContextMenu },
+				{ check = ui.MinimapButtonEnable },
+				{ check = ui.ChatTabEnable },
+				{ heading = "Sounds" },
+				{ check = ui.EnableSounds },
+				{ block = ui.soundsButtonBg, x = PE_SETTINGS_INDENT },
+			},
+		},
+		{
+			name = "Invites",
+			rows = {
+				-- the existing orange "Channels to search..." title is this section's heading
+				{ block = ui.ChannelsHeader, x = 0, sectionTitle = true, bottom = ui.SayYellChannels,
+					bottomX = PE_SETTINGS_INDENT, extra = 27 },
+				{ heading = "Inviting" },
+				{ input = ui.maxPartySize },
+				{ check = ui.BypassMPS },
+				{ input = ui.DelayInvite },
+				{ input = ui.DelayInviteMsg },
+				{ check = ui.DelayWorkOrder },
+				{ check = ui.TrimServerName },
+				{ check = ui.PopUpWhispersOnly },
+				{ input = ui.RaidIcon, extra = 10 },
+				{ heading = "Triggers, filters and whispers" },
+				{ block = ui.filtersButtonBg, x = PE_SETTINGS_INDENT },
+				{ check = ui.DisableWhisperCommands },
+				{ check = ui.EnableRecentWhisperedFilter },
+				{ check = ui.EnableWhisperSpamWarning },
+			},
+		},
+		{
+			name = "Messages",
+			rows = {
+				{ heading = "Automatic messages" },
+				{ block = ui.AutoMsgInstructions, x = 0, wrap = true },
+				-- the six messages and the tip emote keep their own spacing; the block ends at "Tip Emote"
+				{ block = ui.AutoInviteMsgEditBoxHeader, x = 0, bottom = ui.TipResponses, bottomX = 0, extra = 2 },
+				{ heading = "How messages are sent" },
+				{ check = ui.WhisperWelcomeMsg },
+				{ check = ui.NoWelcomeManualInvite },
+				{ check = ui.AlwaysWhisperThanksMsg },
+				{ check = ui.WhisperMats },
+				{ check = ui.OneItemPerLine },
+				{ check = ui.SimplifyTips },
+			},
+			button = ui.resetButton,
+		},
+		{
+			name = "Trades & Enchants",
+			rows = {
+				{ heading = "Trade window" },
+				{ check = ui.DisableTradeStuff },
+				{ check = ui.AlwaysShowTradeBtns },
+				{ heading = "Enchant list" },
+				{ check = ui.AutoSyncRecipes },
+				-- the enchant checkboxes are laid out in two columns under this text
+				{ block = ui.enchantFilterHeader, x = 0, wrap = true, plainText = true },
+			},
+			button = ui.syncButton,
+		},
+	}
+
+	-- Which tab each row belongs to
+	local rootTab = {}
+	for _, tab in ipairs(tabs) do
+		for _, row in ipairs(tab.rows) do
+			row.root = row.check or row.input or row.block
+			if row.root then
+				rootTab[row.root] = tab
+			end
+		end
+	end
+
+	-- Every control in the old list, sorted onto its tab by following its anchors back to its row
+	local elements = {}
+	for _, region in ipairs({ scrollChild:GetRegions() }) do elements[#elements + 1] = region end
+	for _, child in ipairs({ scrollChild:GetChildren() }) do elements[#elements + 1] = child end
+
+	local function tabOf(element)
+		local current = element
+		for _ = 1, 50 do
+			if rootTab[current] then
+				return rootTab[current]
+			end
+			if not current.GetNumPoints or current:GetNumPoints() == 0 then
+				return nil
+			end
+			local _, relativeTo = current:GetPoint(1)
+			if relativeTo == nil or relativeTo == scrollChild then
+				return nil
+			end
+			current = relativeTo
+		end
+	end
+
+	local checkboxOf = {} -- row text -> the checkbox anchored to its right
+	for _, element in ipairs(elements) do
+		local tab = tabOf(element)
+		if tab then
+			tab.elements = tab.elements or {}
+			table.insert(tab.elements, element)
+			if element.GetObjectType and element:GetObjectType() == "CheckButton" and element:GetNumPoints() > 0 then
+				local point, relativeTo, relativePoint = element:GetPoint(1)
+				if point == "LEFT" and relativePoint == "RIGHT" and relativeTo then
+					checkboxOf[relativeTo] = element
+				end
+			end
+		elseif ProEnchantersOptions and ProEnchantersOptions["DebugLevel"] == 66 then
+			print("Settings layout: a control has no tab and stays on every page")
+		end
+	end
+
+	-- One page per tab
+	for _, tab in ipairs(tabs) do
+		local page = CreateFrame("Frame", nil, scrollChild)
+		page:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, 0)
+		page:SetSize(775, 1)
+		page:Hide()
+		tab.page = page
+		for _, element in ipairs(tab.elements or {}) do
+			element:SetParent(page)
+		end
+	end
+
+	-- Section titles: orange text with a thin line under it across the page
+	local PE_SETTINGS_LINE_WIDTH = 775 - PE_SETTINGS_COL - 34
+	local function addDivider(page, title)
+		local line = page:CreateTexture(nil, "ARTWORK")
+		line:SetColorTexture(unpack(ButtonStandardAndThumb))
+		line:SetSize(PE_SETTINGS_LINE_WIDTH, 1)
+		line:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+		return line
+	end
+
+	-- Lay out each tab's rows top to bottom
+	for _, tab in ipairs(tabs) do
+		local page = tab.page
+		tab.parts = {}
+		local previous -- { bottom = region, bottomX = x of that region in the column, extra = how far the row reaches below it }
+		for index, row in ipairs(tab.rows) do
+			local root, x, gap
+			local titleExtra = 0
+			if row.heading then
+				titleExtra = 5 -- room for the line under the title
+				root = page:CreateFontString(nil, "OVERLAY")
+				root:SetFontObject(UIFontBasic)
+				root:SetText(DARKORANGE .. row.heading .. ColorClose)
+				table.insert(tab.parts, addDivider(page, root))
+				x, gap = 0, 18
+			elseif row.check then
+				root, x, gap = row.check, PE_SETTINGS_INDENT, 10
+			elseif row.input then
+				root, x, gap = row.input, PE_SETTINGS_INDENT, 12
+			else
+				root, x, gap = row.block, row.x or 0, 12
+			end
+			if row.sectionTitle then
+				gap = 18
+				table.insert(tab.parts, addDivider(page, root)) -- the rows below it start under its channel list
+			end
+			table.insert(tab.parts, root)
+
+			root:ClearAllPoints()
+			if not previous then
+				root:SetPoint("TOPLEFT", page, "TOPLEFT", PE_SETTINGS_COL + x, -12)
+			else
+				root:SetPoint("TOPLEFT", previous.bottom, "BOTTOMLEFT", x - previous.bottomX, -(previous.extra + gap))
+			end
+
+			if row.check then
+				-- checkbox in front of the text, long text wraps instead of running off the window
+				root:SetWidth(PE_SETTINGS_TEXT_WIDTH)
+				root:SetJustifyH("LEFT")
+				root:SetWordWrap(true)
+				local checkbox = checkboxOf[root]
+				if checkbox then
+					checkbox:ClearAllPoints()
+					checkbox:SetPoint("TOPRIGHT", root, "TOPLEFT", -4, 5)
+				end
+				previous = { bottom = root, bottomX = x, extra = 5 }
+			elseif row.input then
+				previous = { bottom = root, bottomX = x, extra = row.extra or 6 }
+			else
+				if row.wrap then
+					root:SetWidth(775 - PE_SETTINGS_COL - 40 - x)
+					root:SetJustifyH("LEFT")
+					root:SetWordWrap(true)
+				end
+				if row.plainText then
+					-- an orange sentence under an orange section title reads as two titles: make it plain help text
+					local text = (root:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+					root:SetText(GREY .. text .. ColorClose)
+				end
+				if row.root == ui.ChannelsHeader then
+					-- the channel names and their checkboxes, indented like the other rows
+					ui.SayYellChannels:ClearAllPoints()
+					ui.SayYellChannels:SetPoint("TOPLEFT", root, "BOTTOMLEFT", PE_SETTINGS_INDENT, -12)
+				end
+				previous = { bottom = row.bottom or root, bottomX = row.bottomX or x, extra = (row.extra or 0) + titleExtra }
+			end
+			if index == #tab.rows then
+				tab.last = previous.bottom
+			end
+		end
+	end
+
+	-- Tab bar
+	-- In BACKGROUND (above the page background, sublevel 1) and 1 pixel in from each side: the window border
+	-- is drawn in the BORDER layer, so a full-width bar in BORDER or higher would cover its left and right edges.
+	local tabBar = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+	tabBar:SetColorTexture(unpack(TopBarColorOpaque))
+	tabBar:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -25)
+	tabBar:SetSize(PE_SETTINGS_WIDTH - 2, PE_SETTINGS_TABBAR)
+
+	-- Contextual buttons in the bottom bar: Reset Msgs on Messages, Sync Recipes on Trades & Enchants
+	for _, button in ipairs({ ui.resetButton, ui.syncButton }) do
+		if button then
+			button:ClearAllPoints()
+			button:SetPoint("BOTTOMRIGHT", ui.closeBg, "BOTTOMRIGHT", -10, 0)
+			button:Hide()
+		end
+	end
+
+	-- Scroll height: from the top of the page to the lowest thing on it
+	local function fitScroll(tab)
+		local top = scrollChild:GetTop()
+		if not top then return end
+		local lowest
+		for _, list in ipairs({ tab.elements or {}, tab.parts or {} }) do
+			for _, element in ipairs(list) do
+				local bottom = element.IsShown and element:IsShown() and element:GetBottom()
+				if bottom and (not lowest or bottom < lowest) then
+					lowest = bottom
+				end
+			end
+		end
+		if lowest then
+			scrollChild:SetHeight(math.max(PE_SETTINGS_BODY, top - lowest + 20))
+		end
+	end
+
+	local function selectTab(selected)
+		for _, tab in ipairs(tabs) do
+			local isSelected = tab == selected
+			tab.page:SetShown(isSelected)
+			if tab.button then
+				tab.button:SetShown(isSelected)
+			end
+			local tabButton = tab.tabButton
+			tabButton.bg:SetColorTexture(unpack(isSelected and SettingsWindowBackgroundOpaque or ButtonDisabled))
+			tabButton.accent:SetShown(isSelected)
+			tabButton:SetNormalFontObject(isSelected and "GameFontHighlight" or "GameFontDisable")
+		end
+		frame.peSettingsTab = selected
+		scrollFrame:SetVerticalScroll(0)
+		fitScroll(selected)
+		C_Timer.After(0, function() fitScroll(selected) end) -- once the page has been drawn
+	end
+
+	for index, tab in ipairs(tabs) do
+		local tabButton = CreateFrame("Button", nil, frame)
+		tabButton:SetSize(160, PE_SETTINGS_TABBAR - 4)
+		tabButton:SetPoint("BOTTOMLEFT", tabBar, "BOTTOMLEFT", 10 + (index - 1) * 164, 0)
+		local bg = tabButton:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints(tabButton)
+		tabButton.bg = bg
+		local accent = tabButton:CreateTexture(nil, "ARTWORK")
+		accent:SetColorTexture(unpack(ButtonHighlight))
+		accent:SetPoint("TOPLEFT", tabButton, "TOPLEFT", 0, 0)
+		accent:SetPoint("TOPRIGHT", tabButton, "TOPRIGHT", 0, 0)
+		accent:SetHeight(2)
+		tabButton.accent = accent
+		tabButton:SetText(tab.name)
+		local text = tabButton:GetFontString()
+		text:SetFont(peFontString, FontSize, "")
+		tabButton:SetNormalFontObject("GameFontDisable")
+		tabButton:SetHighlightFontObject("GameFontNormal")
+		tabButton:SetScript("OnClick", function() selectTab(tab) end)
+		tab.tabButton = tabButton
+	end
+
+	selectTab(tabs[1])
+	-- each time the window opens: same tab as last time, scroll height measured again
+	frame:HookScript("OnShow", function(self)
+		selectTab(self.peSettingsTab or tabs[1])
+	end)
+
+	-- Back from a sub page (Sounds, Triggers and Filters, Whisper !Commands): open where that page was
+	frame:HookScript("OnShow", function(self)
+		local subPage = self.peReturnFrom
+		if subPage then
+			self.peReturnFrom = nil
+			if subPage.peLeft and subPage.peTop then
+				self:ClearAllPoints()
+				self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", subPage.peLeft, subPage.peTop)
+			end
+		end
+	end)
+end
+
+-- The Sounds, Triggers and Filters and Whisper !Commands windows open as pages of the settings window:
+-- in the same place, with "Pro Enchanters Settings > ..." as the title and "< Back to Settings" instead of Close.
+-- Their own Close buttons already went back to the settings window, so only the look changes.
+PE_SETTINGS_SUBPAGE_NAMES = {
+	ProEnchantersSoundsFrame = "Sounds",
+	ProEnchantersTriggersFrame = "Triggers and Filters",
+	ProEnchantersWhisperTriggersFrame = "Whisper !Commands",
+	ProEnchantersColorsFrame = "Colors",
+}
+
+function PEPrepareSettingsSubPage(subPage)
+	if subPage.peSettingsSubPage then return end
+	subPage.peSettingsSubPage = true
+	local pageName = PE_SETTINGS_SUBPAGE_NAMES[subPage:GetName() or ""]
+	if pageName then
+		for _, region in ipairs({ subPage:GetRegions() }) do
+			if region.GetObjectType and region:GetObjectType() == "FontString" then
+				local text = region:GetText()
+				if type(text) == "string" and text:find("^Pro Enchanters ") then
+					region:SetText("Pro Enchanters Settings  >  " .. pageName)
+					break
+				end
+			end
+		end
+	end
+	for _, child in ipairs({ subPage:GetChildren() }) do
+		if child.GetObjectType and child:GetObjectType() == "Button" and child:GetText() == "Close" then
+			child:SetText("< Back to Settings")
+			child:SetWidth(130)
+		end
+	end
+	-- remember where it was, so the settings window comes back in the same place
+	subPage:HookScript("OnHide", function(self)
+		self.peLeft, self.peTop = self:GetLeft(), self:GetTop()
+	end)
+end
+
+function PEOpenSettingsSubPage(subPage)
+	local optionsFrame = ProEnchantersOptionsFrame
+	PEPrepareSettingsSubPage(subPage)
+	local left, top = optionsFrame:GetLeft(), optionsFrame:GetTop()
+	if left and top then
+		subPage:ClearAllPoints()
+		subPage:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	end
+	optionsFrame.peReturnFrom = subPage
+	subPage:Show()
+	optionsFrame:Hide()
+end
 
 function ProEnchantersCreateOptionsFrame()
 	local OptionsFrame = CreateFrame("Frame", "ProEnchantersOptionsFrame", UIParent, "BackdropTemplate")
@@ -4702,8 +5135,7 @@ function ProEnchantersCreateOptionsFrame()
 	soundsButton:SetNormalFontObject("GameFontHighlight")
 	soundsButton:SetHighlightFontObject("GameFontNormal")
 	soundsButton:SetScript("OnClick", function()
-		ProEnchantersSoundsFrame:Show()
-		OptionsFrame:Hide()
+		PEOpenSettingsSubPage(ProEnchantersSoundsFrame)
 	end)
 
 	-- Create a header for Channel Searches for Customers
@@ -5063,10 +5495,25 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["WhisperMats"] = self:GetChecked()
 	end)
 
+	-- Create a header for listing each mat/enchant on its own chat line
+	local OneItemPerLineHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	OneItemPerLineHeader:SetFontObject(UIFontBasic)
+	OneItemPerLineHeader:SetPoint("TOPLEFT", WhisperMatsHeader, "TOPLEFT", 0, -30)
+	OneItemPerLineHeader:SetText("List each mat / enchant on its own chat line when announcing lists?")
+
+	local OneItemPerLineCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	OneItemPerLineCb:SetPoint("LEFT", OneItemPerLineHeader, "RIGHT", 10, 0)
+	OneItemPerLineCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	OneItemPerLineCb:SetHitRectInsets(0, 0, 0, 0)
+	OneItemPerLineCb:SetChecked(ProEnchantersOptions["OneItemPerLine"])
+	OneItemPerLineCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["OneItemPerLine"] = self:GetChecked()
+	end)
+
 	-- Escape closes main window toggle
 	local EscCloseHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	EscCloseHeader:SetFontObject(UIFontBasic)
-	EscCloseHeader:SetPoint("TOPLEFT", WhisperMatsHeader, "TOPLEFT", 0, -30)
+	EscCloseHeader:SetPoint("TOPLEFT", OneItemPerLineHeader, "TOPLEFT", 0, -30)
 	EscCloseHeader:SetText("Close main window on Escape press?")
 
 
@@ -5179,8 +5626,7 @@ function ProEnchantersCreateOptionsFrame()
 	filtersButton2:SetNormalFontObject("GameFontHighlight")
 	filtersButton2:SetHighlightFontObject("GameFontNormal")
 	filtersButton2:SetScript("OnClick", function()
-		ProEnchantersTriggersFrame:Show()
-		OptionsFrame:Hide()
+		PEOpenSettingsSubPage(ProEnchantersTriggersFrame)
 	end)
 
 	local whisperTriggersBg = ScrollChild:CreateTexture(nil, "BACKGROUND")
@@ -5198,8 +5644,7 @@ function ProEnchantersCreateOptionsFrame()
 	whisperTriggersButton:SetNormalFontObject("GameFontHighlight")
 	whisperTriggersButton:SetHighlightFontObject("GameFontNormal")
 	whisperTriggersButton:SetScript("OnClick", function()
-		ProEnchantersWhisperTriggersFrame:Show()
-		OptionsFrame:Hide()
+		PEOpenSettingsSubPage(ProEnchantersWhisperTriggersFrame)
 	end)
 
 	-- Create a header for Disable !commands
@@ -5546,6 +5991,7 @@ function ProEnchantersCreateOptionsFrame()
 		ColorClose)
 
 	local enchantToggleYoffset = 60
+	local enchantFilterIndex = 0 -- position in the two-column list
 
 	local function alphanumericSort(a, b)
 		-- Extract number from the string
@@ -5572,12 +6018,18 @@ function ProEnchantersCreateOptionsFrame()
 		-- Create a header for enchant filter
 		local enchantFilterName = ScrollChild:CreateFontString(nil, "OVERLAY")
 		enchantFilterName:SetFontObject(UIFontBasic)
-		enchantFilterName:SetPoint("TOPLEFT", RaidIconHeader, "TOPLEFT", 0, -enchantToggleYoffset)
 		enchantFilterName:SetText(enchantName .. enchantStats)
 
 		-- Create a checkbox for enchant filter
 		local enchantFilterCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
-		enchantFilterCb:SetPoint("LEFT", enchantFilterName, "RIGHT", 10, 0)
+		-- two columns under the list's header: checkbox, then the enchant name
+		enchantFilterCb:SetPoint("TOPLEFT", enchantFilterHeader, "BOTTOMLEFT",
+			(enchantFilterIndex % 2) * 370, -8 - math.floor(enchantFilterIndex / 2) * 26)
+		enchantFilterName:SetPoint("LEFT", enchantFilterCb, "RIGHT", 4, 0)
+		enchantFilterName:SetWidth(335)
+		enchantFilterName:SetJustifyH("LEFT")
+		enchantFilterName:SetWordWrap(false)
+		enchantFilterIndex = enchantFilterIndex + 1
 		enchantFilterCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
 		enchantFilterCb:SetHitRectInsets(0, 0, 0, 0)
 		enchantFilterCb:SetChecked(ProEnchantersCharOptions.filters[key])
@@ -5607,10 +6059,10 @@ function ProEnchantersCreateOptionsFrame()
 
 
 	-- Create a close button background
-	local closeBg = OptionsFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = OptionsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", OptionsFrame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", OptionsFrame, "BOTTOMLEFT", 1, 1)
 
 
 	-- Create a reset button at the bottom
@@ -5779,7 +6231,7 @@ function ProEnchantersCreateOptionsFrame()
 	colorsButton:SetNormalFontObject("GameFontHighlight")
 	colorsButton:SetHighlightFontObject("GameFontNormal")
 	colorsButton:SetScript("OnClick", function()
-		ProEnchantersColorsFrame:Show()
+		PEOpenSettingsSubPage(ProEnchantersColorsFrame)
 	end)
 
 	-- Help Reminder
@@ -5817,7 +6269,56 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersGoldFrame:Hide()
 		ProEnchantersSoundsFrame:Hide()
 	end)
-	
+
+	-- Tabs and layout (purely visual: every control above keeps its scripts and saved setting)
+	PELayoutSettingsWindow({
+		frame = OptionsFrame,
+		scrollFrame = OptionsScrollFrame,
+		scrollChild = ScrollChild,
+		bgTexture = bgTexture,
+		scrollBg = scrollBg,
+		closeBg = closeBg,
+		resetButton = resetButton,
+		syncButton = syncButton,
+		-- each row's text; its checkbox, box or button is anchored to it and moves with it
+		WorkWhileClosed = WorkWhileClosedHeader,
+		AlwaysShowTradeBtns = AlwaysShowTradeBtnsHeader,
+		AlwaysNewestPopup = AlwaysNewestPopupHeader,
+		EnableSounds = EnableSoundsHeader,
+		soundsButtonBg = soundsButtonBg,
+		ChannelsHeader = AutoInviteAllChannelsHeader,
+		SayYellChannels = SayYellChannelsHeader,
+		maxPartySize = maxPartySizeHeader,
+		BypassMPS = BypassMPSHeader,
+		DelayInvite = DelayInviteHeader,
+		DelayInviteMsg = DelayInviteMsgHeader,
+		DelayWorkOrder = DelayWorkOrderHeader,
+		DisableContextMenu = DisableContextMenuHeader,
+		EnableWhisperSpamWarning = EnableWhisperSpamWarningHeader,
+		EnableRecentWhisperedFilter = EnableRecentWhisperedFilterHeader,
+		TrimServerName = TrimServerNameHeader,
+		UseTargetForWorkOrder = UseTargetForWorkOrderHeader,
+		WhisperMats = WhisperMatsHeader,
+		OneItemPerLine = OneItemPerLineHeader,
+		EscClose = EscCloseHeader,
+		AutoSyncRecipes = AutoSyncRecipesHeader,
+		MinimapButtonEnable = MinimapButtonEnableHeader,
+		ChatTabEnable = ChatTabEnableHeader,
+		TooltipsEnable = TooltipsEnableHeader,
+		filtersButtonBg = filtersButtonBg,
+		DisableWhisperCommands = DisableWhisperCommandsHeader,
+		WhisperWelcomeMsg = WhisperWelcomeMsgHeader,
+		NoWelcomeManualInvite = NoWelcomeManualInviteHeader,
+		PopUpWhispersOnly = PopUpWhispersOnlyHeader,
+		DisableTradeStuff = DisableTradeStuffHeader,
+		SimplifyTips = SimplifyTipsHeader,
+		AlwaysWhisperThanksMsg = AlwaysWhisperThanksMsgHeader,
+		AutoMsgInstructions = AutoMsgInstructions,
+		AutoInviteMsgEditBoxHeader = AutoInviteMsgEditBoxHeader,
+		TipResponses = TipResponsesHeader,
+		RaidIcon = RaidIconHeader,
+		enchantFilterHeader = enchantFilterHeader,
+	})
 
 	return OptionsFrame
 end
@@ -5853,10 +6354,10 @@ function ProEnchantersCreateCreditsFrame()
 	bgTexture:SetPoint("TOP", CreditsFrame, "TOP", 0, -25)
 
 	-- Create a title background
-	local titleBg = CreditsFrame:CreateTexture(nil, "OVERLAY")
+	local titleBg = CreditsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(400, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", CreditsFrame, "TOP", 0, 0)
+	titleBg:SetSize(400 - 2, 24)                        -- Adjust size as needed
+	titleBg:SetPoint("TOP", CreditsFrame, "TOP", 0, -1)
 
 	local PFP = CreditsFrame:CreateTexture(nil, "OVERLAY")
 	--PFP:SetColorTexture(unpack(TopBarColorOpaque))  -- Set RGBA values for your preferred color and alpha
@@ -5949,10 +6450,10 @@ function ProEnchantersCreateCreditsFrame()
 
 
 	-- Create a close button background
-	local closeBg = CreditsFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = CreditsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(400, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOM", CreditsFrame, "BOTTOM", 0, 0)
+	closeBg:SetSize(400 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOM", CreditsFrame, "BOTTOM", 0, 1)
 
 	local closeButton = CreateFrame("Button", nil, CreditsFrame)
 	closeButton:SetSize(50, 25)                                   -- Adjust size as needed
@@ -5983,1623 +6484,543 @@ function ProEnchantersCreateCreditsFrame()
 	return CreditsFrame
 end
 
+
+-- ---------------------------------------------------------------------------
+-- Colors
+--
+-- The theme presets. "Default" is the addon's own color scheme: a new install starts with it
+-- (LoadColorTables) and the Default button puts it back. Values are 0-255, opacity is a percent.
+-- ---------------------------------------------------------------------------
+PE_COLOR_PRESETS = {
+	{ name = "Default", opacity = 50, colors = { TopBarColor = { 22, 26, 48 }, SecondaryBarColor = { 49, 48, 77 }, MainWindowBackground = { 22, 26, 48 }, BottomBarColor = { 22, 26, 48 }, EnchantsButtonColor = { 22, 26, 48 }, EnchantsButtonColorInactive = { 70, 70, 70 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 22, 26, 48 }, SettingsWindowBackground = { 49, 48, 77 }, ScrollBarColors = { 75, 75, 120 } } },
+	{ name = "Red", opacity = 50, colors = { TopBarColor = { 100, 2, 2 }, SecondaryBarColor = { 140, 48, 48 }, MainWindowBackground = { 80, 26, 22 }, BottomBarColor = { 80, 2, 2 }, EnchantsButtonColor = { 80, 2, 2 }, EnchantsButtonColorInactive = { 70, 70, 70 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 100, 26, 22 }, SettingsWindowBackground = { 140, 48, 50 }, ScrollBarColors = { 150, 2, 2 } } },
+	{ name = "Green", opacity = 50, colors = { TopBarColor = { 2, 100, 2 }, SecondaryBarColor = { 48, 140, 48 }, MainWindowBackground = { 22, 80, 22 }, BottomBarColor = { 2, 80, 2 }, EnchantsButtonColor = { 2, 80, 2 }, EnchantsButtonColorInactive = { 70, 70, 70 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 22, 100, 22 }, SettingsWindowBackground = { 50, 140, 50 }, ScrollBarColors = { 2, 150, 2 } } },
+	{ name = "Blue", opacity = 50, colors = { TopBarColor = { 2, 2, 100 }, SecondaryBarColor = { 50, 50, 140 }, MainWindowBackground = { 22, 22, 80 }, BottomBarColor = { 2, 2, 80 }, EnchantsButtonColor = { 2, 2, 80 }, EnchantsButtonColorInactive = { 70, 70, 70 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 22, 22, 100 }, SettingsWindowBackground = { 50, 50, 140 }, ScrollBarColors = { 2, 2, 150 } } },
+	{ name = "Purple", opacity = 80, colors = { TopBarColor = { 50, 0, 50 }, SecondaryBarColor = { 30, 0, 30 }, MainWindowBackground = { 0, 0, 0 }, BottomBarColor = { 30, 0, 30 }, EnchantsButtonColor = { 70, 0, 70 }, EnchantsButtonColorInactive = { 20, 20, 20 }, BorderColor = { 90, 0, 90 }, MainButtonColor = { 90, 0, 90 }, SettingsWindowBackground = { 20, 0, 20 }, ScrollBarColors = { 140, 0, 140 } } },
+	{ name = "Light", opacity = 50, colors = { TopBarColor = { 160, 160, 160 }, SecondaryBarColor = { 190, 190, 190 }, MainWindowBackground = { 255, 255, 255 }, BottomBarColor = { 140, 140, 140 }, EnchantsButtonColor = { 160, 160, 160 }, EnchantsButtonColorInactive = { 70, 70, 70 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 160, 160, 160 }, SettingsWindowBackground = { 190, 190, 190 }, ScrollBarColors = { 180, 180, 180 } } },
+	{ name = "Dark", opacity = 75, colors = { TopBarColor = { 25, 25, 25 }, SecondaryBarColor = { 40, 40, 40 }, MainWindowBackground = { 0, 0, 0 }, BottomBarColor = { 10, 10, 10 }, EnchantsButtonColor = { 25, 25, 25 }, EnchantsButtonColorInactive = { 0, 0, 0 }, BorderColor = { 2, 2, 2 }, MainButtonColor = { 25, 25, 25 }, SettingsWindowBackground = { 40, 40, 40 }, ScrollBarColors = { 75, 75, 75 } } },
+	-- Blizzard: dark wood and gold. Royal, Emerald and Arcane are Blizzard with the hue turned
+	-- (same lightness and saturation, so the same contrast), keeping the gold border.
+	{ name = "Blizzard", opacity = 80, colors = { TopBarColor = { 30, 13, 0 }, SecondaryBarColor = { 51, 44, 39 }, MainWindowBackground = { 22, 10, 0 }, BottomBarColor = { 30, 13, 0 }, EnchantsButtonColor = { 64, 43, 23 }, EnchantsButtonColorInactive = { 23, 23, 23 }, BorderColor = { 135, 97, 54 }, MainButtonColor = { 64, 43, 23 }, SettingsWindowBackground = { 43, 22, 0 }, ScrollBarColors = { 116, 0, 0 } } },
+	{ name = "Royal", opacity = 80, colors = { TopBarColor = { 0, 11, 30 }, SecondaryBarColor = { 39, 43, 51 }, MainWindowBackground = { 0, 7, 22 }, BottomBarColor = { 0, 11, 30 }, EnchantsButtonColor = { 23, 35, 64 }, EnchantsButtonColorInactive = { 23, 23, 23 }, BorderColor = { 135, 97, 54 }, MainButtonColor = { 23, 35, 64 }, SettingsWindowBackground = { 0, 12, 43 }, ScrollBarColors = { 0, 91, 116 } } },
+	{ name = "Emerald", opacity = 80, colors = { TopBarColor = { 0, 30, 12 }, SecondaryBarColor = { 39, 51, 44 }, MainWindowBackground = { 0, 22, 9 }, BottomBarColor = { 0, 30, 12 }, EnchantsButtonColor = { 23, 64, 42 }, EnchantsButtonColorInactive = { 23, 23, 23 }, BorderColor = { 135, 97, 54 }, MainButtonColor = { 23, 64, 42 }, SettingsWindowBackground = { 0, 43, 21 }, ScrollBarColors = { 4, 116, 0 } } },
+	{ name = "Arcane", opacity = 80, colors = { TopBarColor = { 17, 0, 30 }, SecondaryBarColor = { 46, 39, 51 }, MainWindowBackground = { 13, 0, 22 }, BottomBarColor = { 17, 0, 30 }, EnchantsButtonColor = { 48, 23, 64 }, EnchantsButtonColorInactive = { 23, 23, 23 }, BorderColor = { 135, 97, 54 }, MainButtonColor = { 48, 23, 64 }, SettingsWindowBackground = { 28, 0, 43 }, ScrollBarColors = { 15, 0, 116 } } },
+	-- Slate: a calm, low-saturation blue-grey with a silver border, same lightness steps as Blizzard
+	{ name = "Slate", opacity = 80, colors = { TopBarColor = { 10, 15, 20 }, SecondaryBarColor = { 43, 45, 47 }, MainWindowBackground = { 8, 11, 14 }, BottomBarColor = { 10, 15, 20 }, EnchantsButtonColor = { 37, 43, 50 }, EnchantsButtonColorInactive = { 23, 23, 23 }, BorderColor = { 140, 146, 156 }, MainButtonColor = { 37, 43, 50 }, SettingsWindowBackground = { 15, 21, 28 }, ScrollBarColors = { 52, 74, 98 } } },
+}
+
+-- Default colors, 0-1 like ProEnchantersOptions.Colors stores them (from the "Default" preset)
+function PEDefaultColor(key)
+	local rgb = PE_COLOR_PRESETS[1].colors[key]
+	if rgb then
+		return { rgb[1] / 255, rgb[2] / 255, rgb[3] / 255 }
+	end
+end
+
+-- The color settings, in the order the Colors page lists them
+PE_COLOR_SLOTS = {
+	{ key = "TopBarColor", name = "Title bars", desc = "The bar at the top of each window." },
+	{ key = "SecondaryBarColor", name = "Secondary bars", desc = "Customer and section bars." },
+	{ key = "MainWindowBackground", name = "Main window background", desc = "Behind the work orders." },
+	{ key = "BottomBarColor", name = "Bottom bars", desc = "The bar at the bottom of windows." },
+	{ key = "EnchantsButtonColor", name = "Enchant buttons", desc = "Enchant buttons you can use." },
+	{ key = "EnchantsButtonColorInactive", name = "Unavailable enchant buttons", desc = "Enchant buttons you can't use yet." },
+	{ key = "BorderColor", name = "Window borders", desc = "The thin outline around windows." },
+	{ key = "MainButtonColor", name = "Buttons", desc = "Regular buttons, like in Settings." },
+	{ key = "SettingsWindowBackground", name = "Settings background", desc = "Behind Settings and its pages." },
+	{ key = "ScrollBarColors", name = "Scroll bars and highlights", desc = "Scroll bars and their shades." },
+}
+
+-- Opens the game's color picker (color wheel). onChange runs while picking, onCancel with the old color.
+local function PEOpenColorPicker(r, g, b, onChange, onCancel)
+	if not ColorPickerFrame then return end
+	-- above the ProEnchanters windows
+	ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+	if ColorPickerFrame.SetupColorPickerAndShow then
+		ColorPickerFrame:SetupColorPickerAndShow({
+			r = r, g = g, b = b,
+			hasOpacity = false,
+			swatchFunc = function()
+				onChange(ColorPickerFrame:GetColorRGB())
+			end,
+			cancelFunc = function(previous)
+				if previous then onCancel(previous.r, previous.g, previous.b) end
+			end,
+		})
+	else
+		-- older color picker
+		ColorPickerFrame.hasOpacity = false
+		ColorPickerFrame.previousValues = { r, g, b }
+		ColorPickerFrame.func = function() onChange(ColorPickerFrame:GetColorRGB()) end
+		ColorPickerFrame.cancelFunc = function(previous)
+			previous = previous or ColorPickerFrame.previousValues
+			if previous then onCancel(previous.r or previous[1], previous.g or previous[2], previous.b or previous[3]) end
+		end
+		ColorPickerFrame:SetColorRGB(r, g, b)
+		ColorPickerFrame:Hide()
+		ColorPickerFrame:Show()
+	end
+end
+
 function ProEnchantersCreateColorsFrame()
+	local WIDTH, HEIGHT = 800, 615
+	local colors = ProEnchantersOptions.Colors
+
 	local ColorsFrame = CreateFrame("Frame", "ProEnchantersColorsFrame", UIParent, "BackdropTemplate")
-	ColorsFrame:SetFrameStrata("TOOLTIP")
-	ColorsFrame:SetSize(400, 600) -- Adjust height as needed
+	ColorsFrame:SetFrameStrata("FULLSCREEN")
+	ColorsFrame:SetToplevel(true)
+	ColorsFrame:SetSize(WIDTH, HEIGHT)
 	ColorsFrame:SetPoint("TOP", 0, -300)
 	ColorsFrame:SetMovable(true)
 	ColorsFrame:EnableMouse(true)
 	ColorsFrame:RegisterForDrag("LeftButton")
 	ColorsFrame:SetScript("OnDragStart", ColorsFrame.StartMoving)
-	ColorsFrame:SetScript("OnDragStop", function()
-		ColorsFrame:StopMovingOrSizing()
-	end)
-
-	local backdrop = {
-		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
-		edgeSize = 1,                        -- Border thickness
-	}
-
-	-- Apply the backdrop to the WorkOrderFrame
-	ColorsFrame:SetBackdrop(backdrop)
+	ColorsFrame:SetScript("OnDragStop", function() ColorsFrame:StopMovingOrSizing() end)
+	ColorsFrame:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
 	ColorsFrame:SetBackdropBorderColor(unpack(BorderColorOpaque))
-
 	ColorsFrame:Hide()
 
-	-- Create a full background texture
 	local bgTexture = ColorsFrame:CreateTexture(nil, "BACKGROUND")
-	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(400, 575)
-	bgTexture:SetPoint("TOP", ColorsFrame, "TOP", 0, -25)
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
+	bgTexture:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", ColorsFrame, "BOTTOMRIGHT", 0, 0)
 
-	-- Create a title background
-	local titleBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(400, 25)                        -- Adjust size as needed
+	local titleBg = ColorsFrame:CreateTexture(nil, "BACKGROUND")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
+	titleBg:SetSize(WIDTH, 25)
 	titleBg:SetPoint("TOP", ColorsFrame, "TOP", 0, 0)
 
-	-- Create a title for Options
 	local titleHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
 	titleHeader:SetFontObject(UIFontBasic)
 	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
-	titleHeader:SetText("Pro Enchanters Colors Settings")
+	titleHeader:SetText("Pro Enchanters Settings  >  Colors")
 
-	-- Create Instructions text
-	local instructionsHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	instructionsHeader:SetFontObject(UIFontBasic)
-	instructionsHeader:SetPoint("TOP", titleBg, "BOTTOM", 0, -10)
-	instructionsHeader:SetText(
-		"~How to change colors~\nEach line below has a Red Green Blue value set between 0-255\nOpacity is a percentage (0-100 percent)\nChange the numbers and then do a /reload")
+	local intro = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	intro:SetFontObject(UIFontBasic)
+	intro:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", 20, -35)
+	intro:SetWidth(WIDTH - 40)
+	intro:SetJustifyH("LEFT")
+	intro:SetText(GREY .. "Click a color to pick it, right-click to reset it, or type the numbers. " ..
+		"The addon updates after a reload." .. ColorClose)
 
-	-- Extract Colors from Table
-	local TopBarColorR1, TopBarColorG1, TopBarColorB1 = unpack(ProEnchantersOptions.Colors.TopBarColor)
-	local SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1 = unpack(ProEnchantersOptions.Colors
-		.SecondaryBarColor)
-	local MainWindowBackgroundR1, MainWindowBackgroundG1, MainWindowBackgroundB1 = unpack(ProEnchantersOptions.Colors
-		.MainWindowBackground)
-	local BottomBarColorR1, BottomBarColorG1, BottomBarColorB1 = unpack(ProEnchantersOptions.Colors.BottomBarColor)
-	local EnchantsButtonColorR1, EnchantsButtonColorG1, EnchantsButtonColorB1 = unpack(ProEnchantersOptions.Colors
-		.EnchantsButtonColor)
-	local EnchantsButtonColorInactiveR1, EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1 = unpack(
-		ProEnchantersOptions.Colors.EnchantsButtonColorInactive)
-	local BorderColorR1, BorderColorG1, BorderColorB1 = unpack(ProEnchantersOptions.Colors.BorderColor)
-	local MainButtonColorR1, MainButtonColorG1, MainButtonColorB1 = unpack(ProEnchantersOptions.Colors.MainButtonColor)
-	local SettingsWindowBackgroundR1, SettingsWindowBackgroundG1, SettingsWindowBackgroundB1 = unpack(
-		ProEnchantersOptions.Colors.SettingsWindowBackground)
-	local ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1 = unpack(ProEnchantersOptions.Colors.ScrollBarColors)
-	local OpacityAmountR1 = ProEnchantersOptions.Colors.OpacityAmount
+	local function to255(v) return math.floor((v or 0) * 255 + 0.5) end
 
-	local function RGBToWoWColorCode(red, green, blue)
-		-- Ensure alpha is set to FF for fully opaque
-		local alpha = "FF"
-		local red = red * 255
-		local green = green * 255
-		local blue = blue * 255
+	-- -----------------------------------------------------------------------
+	-- Preview: a small mock of the addon's windows in the chosen colors
+	-- -----------------------------------------------------------------------
+	local PX = 470
+	local previewHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	previewHeader:SetFontObject(UIFontBasic)
+	previewHeader:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", PX, -66)
+	previewHeader:SetText(DARKORANGE .. "Preview" .. ColorClose)
 
-		-- Convert RGB values to a hexadecimal string
-		local colorCode = string.format("|c%s%02x%02x%02x", alpha, red, green, blue)
+	local preview = CreateFrame("Frame", nil, ColorsFrame, "BackdropTemplate")
+	preview:SetSize(310, 330)
+	preview:SetPoint("TOPLEFT", previewHeader, "BOTTOMLEFT", 0, -8)
+	preview:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
 
-		return colorCode
+	local function box(layer, r, g, b, a)
+		local t = preview:CreateTexture(nil, layer or "ARTWORK")
+		if r then t:SetColorTexture(r, g, b, a or 1) end
+		return t
+	end
+	local function label(text, anchorTo, point, x, y)
+		local fs = preview:CreateFontString(nil, "OVERLAY")
+		fs:SetFontObject(UIFontBasic)
+		fs:SetPoint(point or "CENTER", anchorTo, point or "CENTER", x or 0, y or 0)
+		fs:SetText(text)
+		return fs
 	end
 
-	local colorsExamples = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	colorsExamples:SetColorTexture(200, 200, 200, 1) -- Set RGBA values for your preferred color and alpha
-	colorsExamples:SetSize(70, 400)               -- Adjust size as needed
-	colorsExamples:SetPoint("TOPLEFT", titleHeader, "TOPLEFT", 165, -90)
+	local world = box("BACKGROUND", 0.24, 0.33, 0.22) -- "the game world", so the transparency shows
+	world:SetPoint("TOPLEFT", preview, "TOPLEFT", 1, -1)
+	world:SetPoint("BOTTOMRIGHT", preview, "BOTTOMRIGHT", -1, 1)
+	local worldStripe = box("BACKGROUND", 0.42, 0.38, 0.27)
+	worldStripe:SetPoint("TOPLEFT", preview, "TOPLEFT", 1, -150)
+	worldStripe:SetPoint("BOTTOMRIGHT", preview, "BOTTOMRIGHT", -1, 90)
 
-	-- Color Examples
+	local p = {}
+	p.top = box("BORDER") p.top:SetPoint("TOPLEFT", preview, "TOPLEFT", 1, -1) p.top:SetSize(308, 26)
+	label("Pro Enchanters", p.top)
+	p.body = box("BORDER") p.body:SetPoint("TOPLEFT", p.top, "BOTTOMLEFT", 0, 0) p.body:SetSize(308, 270)
+	p.secondary = box("ARTWORK") p.secondary:SetPoint("TOPLEFT", p.body, "TOPLEFT", 10, -12) p.secondary:SetSize(262, 24)
+	label("Newo Thiek - Work Order #12", p.secondary)
+	p.enchant = box("ARTWORK") p.enchant:SetPoint("TOPLEFT", p.secondary, "BOTTOMLEFT", 0, -16) p.enchant:SetSize(124, 44)
+	label("Boots -\nMinor Speed", p.enchant)
+	p.inactive = box("ARTWORK") p.inactive:SetPoint("LEFT", p.enchant, "RIGHT", 14, 0) p.inactive:SetSize(124, 44)
+	label(GREY .. "Chest -\nMajor Health" .. ColorClose, p.inactive)
+	p.button = box("ARTWORK") p.button:SetPoint("TOPLEFT", p.enchant, "BOTTOMLEFT", 0, -16) p.button:SetSize(150, 26)
+	label("Create Work Order", p.button)
+	p.settings = box("ARTWORK") p.settings:SetPoint("TOPLEFT", p.button, "BOTTOMLEFT", 0, -16) p.settings:SetSize(262, 80)
+	label("Settings window", p.settings, "TOPLEFT", 8, -8)
+	p.tab = box("OVERLAY") p.tab:SetPoint("BOTTOMLEFT", p.settings, "BOTTOMLEFT", 8, 10) p.tab:SetSize(80, 22)
+	label("Tab", p.tab)
+	p.tabAccent = box("OVERLAY") p.tabAccent:SetPoint("TOPLEFT", p.tab, "TOPLEFT") p.tabAccent:SetSize(80, 2)
+	p.scrollTrack = box("ARTWORK") p.scrollTrack:SetPoint("TOPRIGHT", p.body, "TOPRIGHT", -6, -12) p.scrollTrack:SetSize(14, 246)
+	p.scrollThumb = box("OVERLAY") p.scrollThumb:SetPoint("TOP", p.scrollTrack, "TOP", 0, -30) p.scrollThumb:SetSize(14, 40)
+	p.bottom = box("BORDER") p.bottom:SetPoint("TOPLEFT", p.body, "BOTTOMLEFT", 0, 0) p.bottom:SetSize(308, 32)
+	label("Close", p.bottom, "LEFT", 10, 0)
+	label("Settings", p.bottom, "RIGHT", -10, 0)
 
-	local TopBarColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	TopBarColorExample:SetFontObject("GameFontHighlight")
-	TopBarColorExample:SetPoint("TOPLEFT", colorsExamples, "TOPLEFT", 6, -8)
-	local TopBarColorHex = RGBToWoWColorCode(TopBarColorR1, TopBarColorG1, TopBarColorB1)
-	TopBarColorExample:SetText(TopBarColorHex .. "EXAMPLE" .. ColorClose)
-	TopBarColorExample:SetFont(peFontString, FontSize + 2, "")
+	local function rgb(key)
+		local c = colors[key] or PEDefaultColor(key) or { 0, 0, 0 }
+		return c[1], c[2], c[3]
+	end
 
-	local SecondaryBarColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	SecondaryBarColorExample:SetFontObject("GameFontHighlight")
-	SecondaryBarColorExample:SetPoint("TOPLEFT", TopBarColorExample, "BOTTOMLEFT", 0, -23)
-	local SecondaryBarColorHex = RGBToWoWColorCode(SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1)
-	SecondaryBarColorExample:SetText(SecondaryBarColorHex .. "EXAMPLE" .. ColorClose)
-	SecondaryBarColorExample:SetFont(peFontString, FontSize + 2, "")
+	local function UpdatePreview()
+		local opacity = tonumber(colors.OpacityAmount) or 0.5
+		preview:SetBackdropBorderColor(rgb("BorderColor"))
+		p.top:SetColorTexture(rgb("TopBarColor"))
+		local r, g, b = rgb("MainWindowBackground")
+		p.body:SetColorTexture(r, g, b, opacity)
+		p.secondary:SetColorTexture(rgb("SecondaryBarColor"))
+		p.enchant:SetColorTexture(rgb("EnchantsButtonColor"))
+		p.inactive:SetColorTexture(rgb("EnchantsButtonColorInactive"))
+		p.button:SetColorTexture(rgb("MainButtonColor"))
+		p.settings:SetColorTexture(rgb("SettingsWindowBackground"))
+		p.bottom:SetColorTexture(rgb("BottomBarColor"))
+		-- the scroll bar shades are worked out the same way as LoadColorVariables3
+		local sr, sg, sb = rgb("ScrollBarColors")
+		p.scrollThumb:SetColorTexture(sr, sg, sb, 1)
+		p.scrollTrack:SetColorTexture(sr - sr / 2, sg - sg / 2, sb - sg / 2, 0.5)
+		p.tab:SetColorTexture(sr - sr / 2, sg - sg / 2, sb - sg / 2, 0.5)
+		p.tabAccent:SetColorTexture(math.min(1, sr + sr / 2), math.min(1, sg + sg / 2), math.min(1, sb + sb / 2), 1)
+	end
 
-	local MainWindowBackgroundExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	MainWindowBackgroundExample:SetFontObject("GameFontHighlight")
-	MainWindowBackgroundExample:SetPoint("TOPLEFT", SecondaryBarColorExample, "BOTTOMLEFT", 0, -23)
-	local MainWindowBackgroundHex = RGBToWoWColorCode(MainWindowBackgroundR1, MainWindowBackgroundG1,
-		MainWindowBackgroundB1)
-	MainWindowBackgroundExample:SetText(MainWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	MainWindowBackgroundExample:SetFont(peFontString, FontSize + 2, "")
+	-- -----------------------------------------------------------------------
+	-- The color list: a swatch per color, click for the color wheel
+	-- -----------------------------------------------------------------------
+	local changedText -- bottom bar note, set further down
+	local rows = {}
 
-	local BottomBarColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	BottomBarColorExample:SetFontObject("GameFontHighlight")
-	BottomBarColorExample:SetPoint("TOPLEFT", MainWindowBackgroundExample, "BOTTOMLEFT", 0, -23)
-	local BottomBarColorHex = RGBToWoWColorCode(BottomBarColorR1, BottomBarColorG1, BottomBarColorB1)
-	BottomBarColorExample:SetText(BottomBarColorHex .. "EXAMPLE" .. ColorClose)
-	BottomBarColorExample:SetFont(peFontString, FontSize + 2, "")
-
-	local EnchantsButtonColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	EnchantsButtonColorExample:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorExample:SetPoint("TOPLEFT", BottomBarColorExample, "BOTTOMLEFT", 0, -23)
-	local EnchantsButtonColorHex = RGBToWoWColorCode(EnchantsButtonColorR1, EnchantsButtonColorG1, EnchantsButtonColorB1)
-	EnchantsButtonColorExample:SetText(EnchantsButtonColorHex .. "EXAMPLE" .. ColorClose)
-	EnchantsButtonColorExample:SetFont(peFontString, FontSize + 2, "")
-
-	local EnchantsButtonColorInactiveExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	EnchantsButtonColorInactiveExample:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorInactiveExample:SetPoint("TOPLEFT", EnchantsButtonColorExample, "BOTTOMLEFT", 0, -23)
-	local EnchantsButtonColorInactiveHex = RGBToWoWColorCode(EnchantsButtonColorInactiveR1, EnchantsButtonColorInactiveG1,
-		EnchantsButtonColorInactiveB1)
-	EnchantsButtonColorInactiveExample:SetText(EnchantsButtonColorInactiveHex .. "EXAMPLE" .. ColorClose)
-	EnchantsButtonColorInactiveExample:SetFont(peFontString, FontSize + 2,
-		"")
-
-	local BorderColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	BorderColorExample:SetFontObject("GameFontHighlight")
-	BorderColorExample:SetPoint("TOPLEFT", EnchantsButtonColorInactiveExample, "BOTTOMLEFT", 0, -23)
-	local BorderColorHex = RGBToWoWColorCode(BorderColorR1, BorderColorG1, BorderColorB1)
-	BorderColorExample:SetText(BorderColorHex .. "EXAMPLE" .. ColorClose)
-	BorderColorExample:SetFont(peFontString, FontSize + 2, "")
-
-	local MainButtonColorExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	MainButtonColorExample:SetFontObject("GameFontHighlight")
-	MainButtonColorExample:SetPoint("TOPLEFT", BorderColorExample, "BOTTOMLEFT", 0, -23)
-	local MainButtonColorHex = RGBToWoWColorCode(MainButtonColorR1, MainButtonColorG1, MainButtonColorB1)
-	MainButtonColorExample:SetText(MainButtonColorHex .. "EXAMPLE" .. ColorClose)
-	MainButtonColorExample:SetFont(peFontString, FontSize + 2, "")
-
-	local SettingsWindowBackgroundExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	SettingsWindowBackgroundExample:SetFontObject("GameFontHighlight")
-	SettingsWindowBackgroundExample:SetPoint("TOPLEFT", MainButtonColorExample, "BOTTOMLEFT", 0, -23)
-	local SettingsWindowBackgroundHex = RGBToWoWColorCode(SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-		SettingsWindowBackgroundB1)
-	SettingsWindowBackgroundExample:SetText(SettingsWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	SettingsWindowBackgroundExample:SetFont(peFontString, FontSize + 2, "")
-
-	local ScrollBarColorsExample = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	ScrollBarColorsExample:SetFontObject("GameFontHighlight")
-	ScrollBarColorsExample:SetPoint("TOPLEFT", SettingsWindowBackgroundExample, "BOTTOMLEFT", 0, -23)
-	local ScrollBarColorsHex = RGBToWoWColorCode(ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1)
-	ScrollBarColorsExample:SetText(ScrollBarColorsHex .. "EXAMPLE" .. ColorClose)
-	ScrollBarColorsExample:SetFont(peFontString, FontSize + 2, "")
-
-
-	-- Color EditBoxes
-	local TopBarColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	TopBarColorHeader:SetFontObject(UIFontBasic)
-	TopBarColorHeader:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 10, -80)
-	TopBarColorHeader:SetText("Top Bar")
-
-	local TopBarColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	TopBarColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	TopBarColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	TopBarColorRBg:SetPoint("LEFT", TopBarColorHeader, "RIGHT", 10, 0)
-
-	local TopBarColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	TopBarColorR:SetSize(30, 20)
-	TopBarColorR:SetPoint("LEFT", TopBarColorHeader, "RIGHT", 14, 0)
-	TopBarColorR:SetAutoFocus(false)
-	TopBarColorR:SetNumeric(true)
-	TopBarColorR:SetMaxLetters(3)
-	TopBarColorR:SetMultiLine(false)
-	TopBarColorR:EnableMouse(true)
-	TopBarColorR:EnableKeyboard(true)
-	TopBarColorR:SetFontObject("GameFontHighlight")
-	TopBarColorR:SetFont(peFontString, FontSize, "")
-	TopBarColorR:SetText(tostring(TopBarColorR1 * 255))
-	TopBarColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	TopBarColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	TopBarColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(TopBarColorR:GetText())
-		if new == nil then
-			TopBarColorR1 = 0
-		elseif new > 254 then
-			TopBarColorR1 = 1
-		else
-			TopBarColorR1 = new / 255
+	local function Changed()
+		UpdatePreview()
+		if changedText then
+			changedText:SetText(YELLOW .. "Changed: click Reload to apply" .. ColorClose)
 		end
-		ProEnchantersOptions.Colors.TopBarColor = { TopBarColorR1, TopBarColorG1, TopBarColorB1 }
-		local TopBarColorHex = RGBToWoWColorCode(TopBarColorR1, TopBarColorG1, TopBarColorB1)
-		TopBarColorExample:SetText(TopBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
+	end
 
-	local TopBarColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	TopBarColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	TopBarColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	TopBarColorGBg:SetPoint("LEFT", TopBarColorR, "RIGHT", 10, 0)
-
-	local TopBarColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	TopBarColorG:SetSize(30, 20)
-	TopBarColorG:SetPoint("LEFT", TopBarColorR, "RIGHT", 14, 0)
-	TopBarColorG:SetAutoFocus(false)
-	TopBarColorG:SetNumeric(true)
-	TopBarColorG:SetMaxLetters(3)
-	TopBarColorG:SetMultiLine(false)
-	TopBarColorG:EnableMouse(true)
-	TopBarColorG:EnableKeyboard(true)
-	TopBarColorG:SetFontObject("GameFontHighlight")
-	TopBarColorG:SetFont(peFontString, FontSize, "")
-	TopBarColorG:SetText(tostring(TopBarColorG1 * 255))
-	TopBarColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	TopBarColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	TopBarColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(TopBarColorG:GetText())
-		if new == nil then
-			TopBarColorG1 = 0
-		elseif new > 254 then
-			TopBarColorG1 = 1
-		else
-			TopBarColorG1 = new / 255
+	local skipBox -- the box being typed in is not rewritten while you type
+	local function SetColor(key, r, g, b)
+		colors[key] = { r, g, b }
+		local row = rows[key]
+		if row then
+			row.swatch.color:SetColorTexture(r, g, b, 1)
+			for i, v in ipairs({ r, g, b }) do
+				if row.boxes[i] ~= skipBox then
+					row.boxes[i]:SetText(tostring(to255(v)))
+				end
+			end
 		end
-		ProEnchantersOptions.Colors.TopBarColor = { TopBarColorR1, TopBarColorG1, TopBarColorB1 }
-		local TopBarColorHex = RGBToWoWColorCode(TopBarColorR1, TopBarColorG1, TopBarColorB1)
-		TopBarColorExample:SetText(TopBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
+		Changed()
+	end
 
-	local TopBarColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	TopBarColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	TopBarColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	TopBarColorBBg:SetPoint("LEFT", TopBarColorG, "RIGHT", 10, 0)
+	local BOXES_X = 290 -- where the R G B boxes start
+	local previousRow
+	local y = -66
+	for _, slot in ipairs(PE_COLOR_SLOTS) do
+		local key = slot.key
+		local row = {}
 
-	local TopBarColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	TopBarColorB:SetSize(30, 20)
-	TopBarColorB:SetPoint("LEFT", TopBarColorG, "RIGHT", 14, 0)
-	TopBarColorB:SetAutoFocus(false)
-	TopBarColorB:SetNumeric(true)
-	TopBarColorB:SetMaxLetters(3)
-	TopBarColorB:SetMultiLine(false)
-	TopBarColorB:EnableMouse(true)
-	TopBarColorB:EnableKeyboard(true)
-	TopBarColorB:SetFontObject("GameFontHighlight")
-	TopBarColorB:SetFont(peFontString, FontSize, "")
-	TopBarColorB:SetText(tostring(TopBarColorB1 * 255))
-	TopBarColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	TopBarColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	TopBarColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(TopBarColorB:GetText())
-		if new == nil then
-			TopBarColorB1 = 0
-		elseif new > 254 then
-			TopBarColorB1 = 1
-		else
-			TopBarColorB1 = new / 255
+		local swatch = CreateFrame("Button", nil, ColorsFrame, "BackdropTemplate")
+		swatch:SetSize(40, 24)
+		swatch:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", 20, y)
+		swatch:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+		swatch:SetBackdropBorderColor(0.8, 0.8, 0.8, 1)
+		swatch.color = swatch:CreateTexture(nil, "ARTWORK")
+		swatch.color:SetPoint("TOPLEFT", swatch, "TOPLEFT", 2, -2)
+		swatch.color:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -2, 2)
+		swatch:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		swatch:SetScript("OnEnter", function(self)
+			self:SetBackdropBorderColor(1, 0.82, 0, 1)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(slot.name)
+			GameTooltip:AddLine(slot.desc, 1, 1, 1, true)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Left-click: pick a color", 0.6, 0.6, 0.6)
+			GameTooltip:AddLine("Right-click: back to the default", 0.6, 0.6, 0.6)
+			GameTooltip:Show()
+		end)
+		swatch:SetScript("OnLeave", function(self)
+			self:SetBackdropBorderColor(0.8, 0.8, 0.8, 1)
+			GameTooltip:Hide()
+		end)
+		swatch:SetScript("OnClick", function(_, mouseButton)
+			if mouseButton == "RightButton" then
+				local d = PEDefaultColor(key)
+				SetColor(key, d[1], d[2], d[3])
+				return
+			end
+			local r, g, b = rgb(key)
+			PEOpenColorPicker(r, g, b,
+				function(nr, ng, nb) SetColor(key, nr, ng, nb) end,
+				function(or_, og, ob) SetColor(key, or_, og, ob) end)
+		end)
+		row.swatch = swatch
+
+		local name = ColorsFrame:CreateFontString(nil, "OVERLAY")
+		name:SetFontObject(UIFontBasic)
+		name:SetPoint("TOPLEFT", swatch, "TOPRIGHT", 10, 1)
+		name:SetText(slot.name)
+		row.name = name
+
+		local desc = ColorsFrame:CreateFontString(nil, "OVERLAY")
+		desc:SetFontObject("GameFontDisableSmall")
+		desc:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
+		desc:SetWidth(BOXES_X - 80)
+		desc:SetJustifyH("LEFT")
+		desc:SetText(slot.desc)
+
+		-- R G B boxes (0-255) for fine tuning; they follow the color wheel and the wheel's result follows them
+		row.boxes = {}
+		for i, channel in ipairs({ "R", "G", "B" }) do
+			local letter = ColorsFrame:CreateFontString(nil, "OVERLAY")
+			letter:SetFontObject("GameFontDisableSmall")
+			letter:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", BOXES_X + (i - 1) * 54, y - 6)
+			letter:SetText(channel)
+
+			local boxBg = ColorsFrame:CreateTexture(nil, "ARTWORK")
+			boxBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+			boxBg:SetSize(38, 22)
+			boxBg:SetPoint("LEFT", letter, "RIGHT", 4, 0)
+
+			local editBox = CreateFrame("EditBox", nil, ColorsFrame)
+			editBox:SetSize(34, 20)
+			editBox:SetPoint("CENTER", boxBg, "CENTER", 0, 0)
+			editBox:SetAutoFocus(false)
+			editBox:SetNumeric(true)
+			editBox:SetMaxLetters(3)
+			editBox:SetJustifyH("CENTER")
+			editBox:SetFontObject("GameFontHighlight")
+			editBox:SetFont(peFontString, FontSize, "")
+			editBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+			editBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+			editBox:SetScript("OnTabPressed", function(self)
+				-- Tab: next box in the row, then the first box of the next row
+				local nextBox = row.boxes[i + 1] or (row.nextRow and row.nextRow.boxes[1]) or rows[PE_COLOR_SLOTS[1].key].boxes[1]
+				nextBox:SetFocus()
+				nextBox:HighlightText()
+			end)
+			editBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+			editBox:SetScript("OnTextChanged", function(self, userInput)
+				if not userInput then return end
+				local value = tonumber(self:GetText())
+				if not value then return end -- empty while typing: leave the color alone
+				if value > 255 then
+					value = 255
+					self:SetText("255")
+				end
+				local r, g, b = rgb(key)
+				local channels = { r, g, b }
+				channels[i] = value / 255
+				skipBox = self
+				SetColor(key, channels[1], channels[2], channels[3])
+				skipBox = nil
+			end)
+			editBox:SetScript("OnEditFocusLost", function(self)
+				-- an empty box goes back to the saved number
+				local r, g, b = rgb(key)
+				self:SetText(tostring(to255(({ r, g, b })[i])))
+			end)
+			row.boxes[i] = editBox
 		end
-		ProEnchantersOptions.Colors.TopBarColor = { TopBarColorR1, TopBarColorG1, TopBarColorB1 }
-		local TopBarColorHex = RGBToWoWColorCode(TopBarColorR1, TopBarColorG1, TopBarColorB1)
-		TopBarColorExample:SetText(TopBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
 
-	local SecondaryBarColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	SecondaryBarColorHeader:SetFontObject(UIFontBasic)
-	SecondaryBarColorHeader:SetPoint("TOPLEFT", TopBarColorHeader, "BOTTOMLEFT", 0, -25)
-	SecondaryBarColorHeader:SetText("Secondary Bars")
+		if previousRow then previousRow.nextRow = row end
+		previousRow = row
+		rows[key] = row
+		y = y - 44
+	end
 
-	local SecondaryBarColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SecondaryBarColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SecondaryBarColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SecondaryBarColorRBg:SetPoint("LEFT", SecondaryBarColorHeader, "RIGHT", 10, 0)
+	-- -----------------------------------------------------------------------
+	-- Transparency (OpacityAmount): a slider instead of typing a percent
+	-- -----------------------------------------------------------------------
+	local opacityHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	opacityHeader:SetFontObject(UIFontBasic)
+	opacityHeader:SetPoint("TOPLEFT", ColorsFrame, "TOPLEFT", 20, y - 6)
+	opacityHeader:SetText("Main window transparency")
 
-	local SecondaryBarColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	SecondaryBarColorR:SetSize(30, 20)
-	SecondaryBarColorR:SetPoint("LEFT", SecondaryBarColorHeader, "RIGHT", 14, 0)
-	SecondaryBarColorR:SetAutoFocus(false)
-	SecondaryBarColorR:SetNumeric(true)
-	SecondaryBarColorR:SetMaxLetters(3)
-	SecondaryBarColorR:SetMultiLine(false)
-	SecondaryBarColorR:EnableMouse(true)
-	SecondaryBarColorR:EnableKeyboard(true)
-	SecondaryBarColorR:SetFontObject("GameFontHighlight")
-	SecondaryBarColorR:SetFont(peFontString, FontSize, "")
-	SecondaryBarColorR:SetText(tostring(SecondaryBarColorR1 * 255))
-	SecondaryBarColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(SecondaryBarColorR:GetText())
-		if new == nil then
-			SecondaryBarColorR1 = 0
-		elseif new > 254 then
-			SecondaryBarColorR1 = 1
-		else
-			SecondaryBarColorR1 = new / 255
+	local slider = CreateFrame("Slider", nil, ColorsFrame)
+	slider:SetOrientation("HORIZONTAL")
+	slider:SetSize(200, 16)
+	slider:SetPoint("LEFT", opacityHeader, "RIGHT", 14, 0)
+	slider:SetMinMaxValues(0, 100)
+	slider:SetValueStep(1)
+	if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+	slider:EnableMouse(true)
+	local track = slider:CreateTexture(nil, "BACKGROUND")
+	track:SetColorTexture(unpack(ButtonDisabled))
+	track:SetPoint("LEFT", slider, "LEFT", 0, 0)
+	track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
+	track:SetHeight(6)
+	slider:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
+	local thumb = slider:GetThumbTexture()
+	thumb:SetSize(10, 16)
+	thumb:SetVertexColor(unpack(ButtonHighlight))
+	local opacityValue = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	opacityValue:SetFontObject(UIFontBasic)
+	opacityValue:SetPoint("LEFT", slider, "RIGHT", 10, 0)
+	slider:SetScript("OnValueChanged", function(_, value, userInput)
+		value = math.floor(value + 0.5)
+		opacityValue:SetText(value .. "%")
+		local newOpacity = value / 100
+		if math.abs((tonumber(colors.OpacityAmount) or 0.5) - newOpacity) > 0.001 then
+			colors.OpacityAmount = newOpacity
+			Changed()
 		end
-		ProEnchantersOptions.Colors.SecondaryBarColor = { SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1 }
-		local SecondaryBarColorHex = RGBToWoWColorCode(SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1)
-		SecondaryBarColorExample:SetText(SecondaryBarColorHex .. "EXAMPLE" .. ColorClose)
 	end)
 
-	local SecondaryBarColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SecondaryBarColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SecondaryBarColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SecondaryBarColorGBg:SetPoint("LEFT", SecondaryBarColorR, "RIGHT", 10, 0)
+	-- -----------------------------------------------------------------------
+	-- Presets
+	-- -----------------------------------------------------------------------
+	local presetHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	presetHeader:SetFontObject(UIFontBasic)
+	presetHeader:SetPoint("TOPLEFT", preview, "BOTTOMLEFT", 0, -14)
+	presetHeader:SetText(DARKORANGE .. "Presets" .. ColorClose)
 
-	local SecondaryBarColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	SecondaryBarColorG:SetSize(30, 20)
-	SecondaryBarColorG:SetPoint("LEFT", SecondaryBarColorR, "RIGHT", 14, 0)
-	SecondaryBarColorG:SetAutoFocus(false)
-	SecondaryBarColorG:SetNumeric(true)
-	SecondaryBarColorG:SetMaxLetters(3)
-	SecondaryBarColorG:SetMultiLine(false)
-	SecondaryBarColorG:EnableMouse(true)
-	SecondaryBarColorG:EnableKeyboard(true)
-	SecondaryBarColorG:SetFontObject("GameFontHighlight")
-	SecondaryBarColorG:SetFont(peFontString, FontSize, "")
-	SecondaryBarColorG:SetText(tostring(SecondaryBarColorG1 * 255))
-	SecondaryBarColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(SecondaryBarColorG:GetText())
-		if new == nil then
-			SecondaryBarColorG1 = 0
-		elseif new > 254 then
-			SecondaryBarColorG1 = 1
-		else
-			SecondaryBarColorG1 = new / 255
+	local function ApplyPreset(preset)
+		for key, v in pairs(preset.colors) do
+			SetColor(key, v[1] / 255, v[2] / 255, v[3] / 255)
 		end
-		ProEnchantersOptions.Colors.SecondaryBarColor = { SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1 }
-		local SecondaryBarColorHex = RGBToWoWColorCode(SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1)
-		SecondaryBarColorExample:SetText(SecondaryBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
+		slider:SetValue(preset.opacity)
+	end
 
-	local SecondaryBarColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SecondaryBarColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SecondaryBarColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SecondaryBarColorBBg:SetPoint("LEFT", SecondaryBarColorG, "RIGHT", 10, 0)
-
-	local SecondaryBarColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	SecondaryBarColorB:SetSize(30, 20)
-	SecondaryBarColorB:SetPoint("LEFT", SecondaryBarColorG, "RIGHT", 14, 0)
-	SecondaryBarColorB:SetAutoFocus(false)
-	SecondaryBarColorB:SetNumeric(true)
-	SecondaryBarColorB:SetMaxLetters(3)
-	SecondaryBarColorB:SetMultiLine(false)
-	SecondaryBarColorB:EnableMouse(true)
-	SecondaryBarColorB:EnableKeyboard(true)
-	SecondaryBarColorB:SetFontObject("GameFontHighlight")
-	SecondaryBarColorB:SetFont(peFontString, FontSize, "")
-	SecondaryBarColorB:SetText(tostring(SecondaryBarColorB1 * 255))
-	SecondaryBarColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SecondaryBarColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(SecondaryBarColorB:GetText())
-		if new == nil then
-			SecondaryBarColorB1 = 0
-		elseif new > 254 then
-			SecondaryBarColorB1 = 1
-		else
-			SecondaryBarColorB1 = new / 255
+	-- A preset button in the preset's own title bar color (dark text on a light bar)
+	local function PresetButton(index, text)
+		local col, line = (index - 1) % 4, math.floor((index - 1) / 4)
+		local presetButton = CreateFrame("Button", nil, ColorsFrame, "BackdropTemplate")
+		presetButton:SetSize(72, 24)
+		presetButton:SetPoint("TOPLEFT", presetHeader, "BOTTOMLEFT", col * 78, -8 - line * 30)
+		presetButton:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+		presetButton:SetBackdropBorderColor(0, 0, 0, 0.6)
+		presetButton.bg = presetButton:CreateTexture(nil, "BACKGROUND")
+		presetButton.bg:SetPoint("TOPLEFT", presetButton, "TOPLEFT", 1, -1)
+		presetButton.bg:SetPoint("BOTTOMRIGHT", presetButton, "BOTTOMRIGHT", -1, 1)
+		presetButton:SetText(text)
+		presetButton:GetFontString():SetFont(peFontString, FontSize, "")
+		presetButton:SetNormalFontObject("GameFontHighlight")
+		presetButton.label = text
+		-- color: { r, g, b } 0-255, the preset's title bar
+		function presetButton:SetBarColor(color)
+			local r, g, b = color[1], color[2], color[3]
+			self.bg:SetColorTexture(r / 255, g / 255, b / 255, 1)
+			local light = (0.299 * r + 0.587 * g + 0.114 * b) > 140
+			self:SetText((light and "|cff111111" or "|cffffffff") .. self.label .. "|r")
 		end
-		ProEnchantersOptions.Colors.SecondaryBarColor = { SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1 }
-		local SecondaryBarColorHex = RGBToWoWColorCode(SecondaryBarColorR1, SecondaryBarColorG1, SecondaryBarColorB1)
-		SecondaryBarColorExample:SetText(SecondaryBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
+		presetButton:HookScript("OnEnter", function(self)
+			self:SetBackdropBorderColor(1, 0.82, 0, 1)
+		end)
+		presetButton:HookScript("OnLeave", function(self)
+			self:SetBackdropBorderColor(0, 0, 0, 0.6)
+		end)
+		return presetButton
+	end
 
-	local MainWindowBackgroundHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	MainWindowBackgroundHeader:SetFontObject(UIFontBasic)
-	MainWindowBackgroundHeader:SetPoint("TOPLEFT", SecondaryBarColorHeader, "BOTTOMLEFT", 0, -25)
-	MainWindowBackgroundHeader:SetText("Main Windows Backgrounds")
+	for i, preset in ipairs(PE_COLOR_PRESETS) do
+		local presetButton = PresetButton(i, preset.name)
+		presetButton:SetBarColor(preset.colors.TopBarColor)
+		presetButton:SetScript("OnClick", function() ApplyPreset(preset) end)
+	end
 
-	local MainWindowBackgroundRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainWindowBackgroundRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainWindowBackgroundRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainWindowBackgroundRBg:SetPoint("LEFT", MainWindowBackgroundHeader, "RIGHT", 10, 0)
-
-	local MainWindowBackgroundR = CreateFrame("EditBox", nil, ColorsFrame)
-	MainWindowBackgroundR:SetSize(30, 20)
-	MainWindowBackgroundR:SetPoint("LEFT", MainWindowBackgroundHeader, "RIGHT", 14, 0)
-	MainWindowBackgroundR:SetAutoFocus(false)
-	MainWindowBackgroundR:SetNumeric(true)
-	MainWindowBackgroundR:SetMaxLetters(3)
-	MainWindowBackgroundR:SetMultiLine(false)
-	MainWindowBackgroundR:EnableMouse(true)
-	MainWindowBackgroundR:EnableKeyboard(true)
-	MainWindowBackgroundR:SetFontObject("GameFontHighlight")
-	MainWindowBackgroundR:SetFont(peFontString, FontSize, "")
-	MainWindowBackgroundR:SetText(tostring(MainWindowBackgroundR1 * 255))
-	MainWindowBackgroundR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundR:SetScript("OnTextChanged", function()
-		local new = tonumber(MainWindowBackgroundR:GetText())
-		if new == nil then
-			MainWindowBackgroundR1 = 0
-		elseif new > 254 then
-			MainWindowBackgroundR1 = 1
+	-- Custom, on its own row under the presets: left-click applies your own saved colors,
+	-- right-click saves the current colors as them
+	local customButton = PresetButton(1, "Custom  (right-click to save)")
+	local presetRows = math.ceil(#PE_COLOR_PRESETS / 4)
+	customButton:ClearAllPoints()
+	customButton:SetPoint("TOPLEFT", presetHeader, "BOTTOMLEFT", 0, -8 - presetRows * 30 - 6)
+	customButton:SetWidth(4 * 78 - 6)
+	customButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	local function UpdateCustomButton()
+		local custom = ProEnchantersOptions.CustomColors
+		customButton:SetBarColor(custom and custom.colors and custom.colors.TopBarColor or { 70, 70, 70 })
+	end
+	customButton:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then
+			local saved = { name = "Custom", opacity = math.floor((tonumber(colors.OpacityAmount) or 0.5) * 100 + 0.5), colors = {} }
+			for _, slot in ipairs(PE_COLOR_SLOTS) do
+				local r, g, b = rgb(slot.key)
+				saved.colors[slot.key] = { to255(r), to255(g), to255(b) }
+			end
+			ProEnchantersOptions.CustomColors = saved
+			UpdateCustomButton()
+			print("|cFF800080ProEnchanters|r: saved your current colors as your Custom colors.")
+		elseif ProEnchantersOptions.CustomColors then
+			ApplyPreset(ProEnchantersOptions.CustomColors)
 		else
-			MainWindowBackgroundR1 = new / 255
+			print("|cFF800080ProEnchanters|r: no Custom colors yet. Right-click Custom to save the current colors as them.")
 		end
-		ProEnchantersOptions.Colors.MainWindowBackground = { MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1 }
-		local MainWindowBackgroundHex = RGBToWoWColorCode(MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1)
-		MainWindowBackgroundExample:SetText(MainWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
 	end)
-
-	local MainWindowBackgroundGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainWindowBackgroundGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainWindowBackgroundGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainWindowBackgroundGBg:SetPoint("LEFT", MainWindowBackgroundR, "RIGHT", 10, 0)
-
-	local MainWindowBackgroundG = CreateFrame("EditBox", nil, ColorsFrame)
-	MainWindowBackgroundG:SetSize(30, 20)
-	MainWindowBackgroundG:SetPoint("LEFT", MainWindowBackgroundR, "RIGHT", 14, 0)
-	MainWindowBackgroundG:SetAutoFocus(false)
-	MainWindowBackgroundG:SetNumeric(true)
-	MainWindowBackgroundG:SetMaxLetters(3)
-	MainWindowBackgroundG:SetMultiLine(false)
-	MainWindowBackgroundG:EnableMouse(true)
-	MainWindowBackgroundG:EnableKeyboard(true)
-	MainWindowBackgroundG:SetFontObject("GameFontHighlight")
-	MainWindowBackgroundG:SetFont(peFontString, FontSize, "")
-	MainWindowBackgroundG:SetText(tostring(MainWindowBackgroundG1 * 255))
-	MainWindowBackgroundG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundG:SetScript("OnTextChanged", function()
-		local new = tonumber(MainWindowBackgroundG:GetText())
-		if new == nil then
-			MainWindowBackgroundG1 = 0
-		elseif new > 254 then
-			MainWindowBackgroundG1 = 1
-		else
-			MainWindowBackgroundG1 = new / 255
+	customButton:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Custom")
+		GameTooltip:AddLine("Left-click: use your saved Custom colors", 1, 1, 1)
+		GameTooltip:AddLine("Right-click: save the current colors as your Custom colors", 1, 1, 1)
+		if not ProEnchantersOptions.CustomColors then
+			GameTooltip:AddLine("Nothing saved yet.", 0.6, 0.6, 0.6)
 		end
-		ProEnchantersOptions.Colors.MainWindowBackground = { MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1 }
-		local MainWindowBackgroundHex = RGBToWoWColorCode(MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1)
-		MainWindowBackgroundExample:SetText(MainWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
+		GameTooltip:Show()
 	end)
-
-	local MainWindowBackgroundBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainWindowBackgroundBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainWindowBackgroundBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainWindowBackgroundBBg:SetPoint("LEFT", MainWindowBackgroundG, "RIGHT", 10, 0)
-
-	local MainWindowBackgroundB = CreateFrame("EditBox", nil, ColorsFrame)
-	MainWindowBackgroundB:SetSize(30, 20)
-	MainWindowBackgroundB:SetPoint("LEFT", MainWindowBackgroundG, "RIGHT", 14, 0)
-	MainWindowBackgroundB:SetAutoFocus(false)
-	MainWindowBackgroundB:SetNumeric(true)
-	MainWindowBackgroundB:SetMaxLetters(3)
-	MainWindowBackgroundB:SetMultiLine(false)
-	MainWindowBackgroundB:EnableMouse(true)
-	MainWindowBackgroundB:EnableKeyboard(true)
-	MainWindowBackgroundB:SetFontObject("GameFontHighlight")
-	MainWindowBackgroundB:SetFont(peFontString, FontSize, "")
-	MainWindowBackgroundB:SetText(tostring(MainWindowBackgroundB1 * 255))
-	MainWindowBackgroundB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainWindowBackgroundB:SetScript("OnTextChanged", function()
-		local new = tonumber(MainWindowBackgroundB:GetText())
-		if new == nil then
-			MainWindowBackgroundB1 = 0
-		elseif new > 254 then
-			MainWindowBackgroundB1 = 1
-		else
-			MainWindowBackgroundB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.MainWindowBackground = { MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1 }
-		local MainWindowBackgroundHex = RGBToWoWColorCode(MainWindowBackgroundR1, MainWindowBackgroundG1,
-			MainWindowBackgroundB1)
-		MainWindowBackgroundExample:SetText(MainWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BottomBarColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	BottomBarColorHeader:SetFontObject(UIFontBasic)
-	BottomBarColorHeader:SetPoint("TOPLEFT", MainWindowBackgroundHeader, "BOTTOMLEFT", 0, -25)
-	BottomBarColorHeader:SetText("Bottom Bar")
-
-	local BottomBarColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BottomBarColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BottomBarColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BottomBarColorRBg:SetPoint("LEFT", BottomBarColorHeader, "RIGHT", 10, 0)
-
-	local BottomBarColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	BottomBarColorR:SetSize(30, 20)
-	BottomBarColorR:SetPoint("LEFT", BottomBarColorHeader, "RIGHT", 14, 0)
-	BottomBarColorR:SetAutoFocus(false)
-	BottomBarColorR:SetNumeric(true)
-	BottomBarColorR:SetMaxLetters(3)
-	BottomBarColorR:SetMultiLine(false)
-	BottomBarColorR:EnableMouse(true)
-	BottomBarColorR:EnableKeyboard(true)
-	BottomBarColorR:SetFontObject("GameFontHighlight")
-	BottomBarColorR:SetFont(peFontString, FontSize, "")
-	BottomBarColorR:SetText(tostring(BottomBarColorR1 * 255))
-	BottomBarColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BottomBarColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BottomBarColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(BottomBarColorR:GetText())
-		if new == nil then
-			BottomBarColorR1 = 0
-		elseif new > 254 then
-			BottomBarColorR1 = 1
-		else
-			BottomBarColorR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BottomBarColor = { BottomBarColorR1, BottomBarColorG1, BottomBarColorB1 }
-		local BottomBarColorHex = RGBToWoWColorCode(BottomBarColorR1, BottomBarColorG1, BottomBarColorB1)
-		BottomBarColorExample:SetText(BottomBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BottomBarColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BottomBarColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BottomBarColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BottomBarColorGBg:SetPoint("LEFT", BottomBarColorR, "RIGHT", 10, 0)
-
-	local BottomBarColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	BottomBarColorG:SetSize(30, 20)
-	BottomBarColorG:SetPoint("LEFT", BottomBarColorR, "RIGHT", 14, 0)
-	BottomBarColorG:SetAutoFocus(false)
-	BottomBarColorG:SetNumeric(true)
-	BottomBarColorG:SetMaxLetters(3)
-	BottomBarColorG:SetMultiLine(false)
-	BottomBarColorG:EnableMouse(true)
-	BottomBarColorG:EnableKeyboard(true)
-	BottomBarColorG:SetFontObject("GameFontHighlight")
-	BottomBarColorG:SetFont(peFontString, FontSize, "")
-	BottomBarColorG:SetText(tostring(BottomBarColorG1 * 255))
-	BottomBarColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BottomBarColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BottomBarColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(BottomBarColorG:GetText())
-		if new == nil then
-			BottomBarColorG1 = 0
-		elseif new > 254 then
-			BottomBarColorG1 = 1
-		else
-			BottomBarColorG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BottomBarColor = { BottomBarColorR1, BottomBarColorG1, BottomBarColorB1 }
-		local BottomBarColorHex = RGBToWoWColorCode(BottomBarColorR1, BottomBarColorG1, BottomBarColorB1)
-		BottomBarColorExample:SetText(BottomBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BottomBarColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BottomBarColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BottomBarColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BottomBarColorBBg:SetPoint("LEFT", BottomBarColorG, "RIGHT", 10, 0)
-
-	local BottomBarColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	BottomBarColorB:SetSize(30, 20)
-	BottomBarColorB:SetPoint("LEFT", BottomBarColorG, "RIGHT", 14, 0)
-	BottomBarColorB:SetAutoFocus(false)
-	BottomBarColorB:SetNumeric(true)
-	BottomBarColorB:SetMaxLetters(3)
-	BottomBarColorB:SetMultiLine(false)
-	BottomBarColorB:EnableMouse(true)
-	BottomBarColorB:EnableKeyboard(true)
-	BottomBarColorB:SetFontObject("GameFontHighlight")
-	BottomBarColorB:SetFont(peFontString, FontSize, "")
-	BottomBarColorB:SetText(tostring(BottomBarColorB1 * 255))
-	BottomBarColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BottomBarColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BottomBarColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(BottomBarColorB:GetText())
-		if new == nil then
-			BottomBarColorB1 = 0
-		elseif new > 254 then
-			BottomBarColorB1 = 1
-		else
-			BottomBarColorB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BottomBarColor = { BottomBarColorR1, BottomBarColorG1, BottomBarColorB1 }
-		local BottomBarColorHex = RGBToWoWColorCode(BottomBarColorR1, BottomBarColorG1, BottomBarColorB1)
-		BottomBarColorExample:SetText(BottomBarColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	EnchantsButtonColorHeader:SetFontObject(UIFontBasic)
-	EnchantsButtonColorHeader:SetPoint("TOPLEFT", BottomBarColorHeader, "BOTTOMLEFT", 0, -25)
-	EnchantsButtonColorHeader:SetText("Enchant Buttons")
-
-
-	local EnchantsButtonColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorRBg:SetPoint("LEFT", EnchantsButtonColorHeader, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorR:SetSize(30, 20)
-	EnchantsButtonColorR:SetPoint("LEFT", EnchantsButtonColorHeader, "RIGHT", 14, 0)
-	EnchantsButtonColorR:SetAutoFocus(false)
-	EnchantsButtonColorR:SetNumeric(true)
-	EnchantsButtonColorR:SetMaxLetters(3)
-	EnchantsButtonColorR:SetMultiLine(false)
-	EnchantsButtonColorR:EnableMouse(true)
-	EnchantsButtonColorR:EnableKeyboard(true)
-	EnchantsButtonColorR:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorR:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorR:SetText(tostring(EnchantsButtonColorR1 * 255))
-	EnchantsButtonColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorR:GetText())
-		if new == nil then
-			EnchantsButtonColorR1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorR1 = 1
-		else
-			EnchantsButtonColorR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColor = { EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1 }
-		local EnchantsButtonColorHex = RGBToWoWColorCode(EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1)
-		EnchantsButtonColorExample:SetText(EnchantsButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorGBg:SetPoint("LEFT", EnchantsButtonColorR, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorG:SetSize(30, 20)
-	EnchantsButtonColorG:SetPoint("LEFT", EnchantsButtonColorR, "RIGHT", 14, 0)
-	EnchantsButtonColorG:SetAutoFocus(false)
-	EnchantsButtonColorG:SetNumeric(true)
-	EnchantsButtonColorG:SetMaxLetters(3)
-	EnchantsButtonColorG:SetMultiLine(false)
-	EnchantsButtonColorG:EnableMouse(true)
-	EnchantsButtonColorG:EnableKeyboard(true)
-	EnchantsButtonColorG:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorG:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorG:SetText(tostring(EnchantsButtonColorG1 * 255))
-	EnchantsButtonColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorG:GetText())
-		if new == nil then
-			EnchantsButtonColorG1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorG1 = 1
-		else
-			EnchantsButtonColorG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColor = { EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1 }
-		local EnchantsButtonColorHex = RGBToWoWColorCode(EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1)
-		EnchantsButtonColorExample:SetText(EnchantsButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorBBg:SetPoint("LEFT", EnchantsButtonColorG, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorB:SetSize(30, 20)
-	EnchantsButtonColorB:SetPoint("LEFT", EnchantsButtonColorG, "RIGHT", 14, 0)
-	EnchantsButtonColorB:SetAutoFocus(false)
-	EnchantsButtonColorB:SetNumeric(true)
-	EnchantsButtonColorB:SetMaxLetters(3)
-	EnchantsButtonColorB:SetMultiLine(false)
-	EnchantsButtonColorB:EnableMouse(true)
-	EnchantsButtonColorB:EnableKeyboard(true)
-	EnchantsButtonColorB:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorB:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorB:SetText(tostring(EnchantsButtonColorB1 * 255))
-	EnchantsButtonColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorB:GetText())
-		if new == nil then
-			EnchantsButtonColorB1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorB1 = 1
-		else
-			EnchantsButtonColorB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColor = { EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1 }
-		local EnchantsButtonColorHex = RGBToWoWColorCode(EnchantsButtonColorR1, EnchantsButtonColorG1,
-			EnchantsButtonColorB1)
-		EnchantsButtonColorExample:SetText(EnchantsButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorInactiveHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	EnchantsButtonColorInactiveHeader:SetFontObject(UIFontBasic)
-	EnchantsButtonColorInactiveHeader:SetPoint("TOPLEFT", EnchantsButtonColorHeader, "BOTTOMLEFT", 0, -25)
-	EnchantsButtonColorInactiveHeader:SetText("Disabled Enchant Buttons")
-
-	local EnchantsButtonColorInactiveRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorInactiveRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorInactiveRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorInactiveRBg:SetPoint("LEFT", EnchantsButtonColorInactiveHeader, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorInactiveR = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorInactiveR:SetSize(30, 20)
-	EnchantsButtonColorInactiveR:SetPoint("LEFT", EnchantsButtonColorInactiveHeader, "RIGHT", 14, 0)
-	EnchantsButtonColorInactiveR:SetAutoFocus(false)
-	EnchantsButtonColorInactiveR:SetNumeric(true)
-	EnchantsButtonColorInactiveR:SetMaxLetters(3)
-	EnchantsButtonColorInactiveR:SetMultiLine(false)
-	EnchantsButtonColorInactiveR:EnableMouse(true)
-	EnchantsButtonColorInactiveR:EnableKeyboard(true)
-	EnchantsButtonColorInactiveR:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorInactiveR:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorInactiveR:SetText(tostring(EnchantsButtonColorInactiveR1 * 255))
-	EnchantsButtonColorInactiveR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveR:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorInactiveR:GetText())
-		if new == nil then
-			EnchantsButtonColorInactiveR1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorInactiveR1 = 1
-		else
-			EnchantsButtonColorInactiveR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColorInactive = { EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1 }
-		local EnchantsButtonColorInactiveHex = RGBToWoWColorCode(EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1)
-		EnchantsButtonColorInactiveExample:SetText(EnchantsButtonColorInactiveHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorInactiveGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorInactiveGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorInactiveGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorInactiveGBg:SetPoint("LEFT", EnchantsButtonColorInactiveR, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorInactiveG = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorInactiveG:SetSize(30, 20)
-	EnchantsButtonColorInactiveG:SetPoint("LEFT", EnchantsButtonColorInactiveR, "RIGHT", 14, 0)
-	EnchantsButtonColorInactiveG:SetAutoFocus(false)
-	EnchantsButtonColorInactiveG:SetNumeric(true)
-	EnchantsButtonColorInactiveG:SetMaxLetters(3)
-	EnchantsButtonColorInactiveG:SetMultiLine(false)
-	EnchantsButtonColorInactiveG:EnableMouse(true)
-	EnchantsButtonColorInactiveG:EnableKeyboard(true)
-	EnchantsButtonColorInactiveG:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorInactiveG:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorInactiveG:SetText(tostring(EnchantsButtonColorInactiveG1 * 255))
-	EnchantsButtonColorInactiveG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveG:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorInactiveG:GetText())
-		if new == nil then
-			EnchantsButtonColorInactiveG1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorInactiveG1 = 1
-		else
-			EnchantsButtonColorInactiveG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColorInactive = { EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1 }
-		local EnchantsButtonColorInactiveHex = RGBToWoWColorCode(EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1)
-		EnchantsButtonColorInactiveExample:SetText(EnchantsButtonColorInactiveHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local EnchantsButtonColorInactiveBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	EnchantsButtonColorInactiveBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	EnchantsButtonColorInactiveBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	EnchantsButtonColorInactiveBBg:SetPoint("LEFT", EnchantsButtonColorInactiveG, "RIGHT", 10, 0)
-
-	local EnchantsButtonColorInactiveB = CreateFrame("EditBox", nil, ColorsFrame)
-	EnchantsButtonColorInactiveB:SetSize(30, 20)
-	EnchantsButtonColorInactiveB:SetPoint("LEFT", EnchantsButtonColorInactiveG, "RIGHT", 14, 0)
-	EnchantsButtonColorInactiveB:SetAutoFocus(false)
-	EnchantsButtonColorInactiveB:SetNumeric(true)
-	EnchantsButtonColorInactiveB:SetMaxLetters(3)
-	EnchantsButtonColorInactiveB:SetMultiLine(false)
-	EnchantsButtonColorInactiveB:EnableMouse(true)
-	EnchantsButtonColorInactiveB:EnableKeyboard(true)
-	EnchantsButtonColorInactiveB:SetFontObject("GameFontHighlight")
-	EnchantsButtonColorInactiveB:SetFont(peFontString, FontSize, "")
-	EnchantsButtonColorInactiveB:SetText(tostring(EnchantsButtonColorInactiveB1 * 255))
-	EnchantsButtonColorInactiveB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	EnchantsButtonColorInactiveB:SetScript("OnTextChanged", function()
-		local new = tonumber(EnchantsButtonColorInactiveB:GetText())
-		if new == nil then
-			EnchantsButtonColorInactiveB1 = 0
-		elseif new > 254 then
-			EnchantsButtonColorInactiveB1 = 1
-		else
-			EnchantsButtonColorInactiveB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.EnchantsButtonColorInactive = { EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1 }
-		local EnchantsButtonColorInactiveHex = RGBToWoWColorCode(EnchantsButtonColorInactiveR1,
-			EnchantsButtonColorInactiveG1, EnchantsButtonColorInactiveB1)
-		EnchantsButtonColorInactiveExample:SetText(EnchantsButtonColorInactiveHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BorderColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	BorderColorHeader:SetFontObject(UIFontBasic)
-	BorderColorHeader:SetPoint("TOPLEFT", EnchantsButtonColorInactiveHeader, "BOTTOMLEFT", 0, -25)
-	BorderColorHeader:SetText("Border Colors")
-
-	local BorderColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BorderColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BorderColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BorderColorRBg:SetPoint("LEFT", BorderColorHeader, "RIGHT", 10, 0)
-
-	local BorderColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	BorderColorR:SetSize(30, 20)
-	BorderColorR:SetPoint("LEFT", BorderColorHeader, "RIGHT", 14, 0)
-	BorderColorR:SetAutoFocus(false)
-	BorderColorR:SetNumeric(true)
-	BorderColorR:SetMaxLetters(3)
-	BorderColorR:SetMultiLine(false)
-	BorderColorR:EnableMouse(true)
-	BorderColorR:EnableKeyboard(true)
-	BorderColorR:SetFontObject("GameFontHighlight")
-	BorderColorR:SetFont(peFontString, FontSize, "")
-	BorderColorR:SetText(tostring(BorderColorR1 * 255))
-	BorderColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BorderColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BorderColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(BorderColorR:GetText())
-		if new == nil then
-			BorderColorR1 = 0
-		elseif new > 254 then
-			BorderColorR1 = 1
-		else
-			BorderColorR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BorderColor = { BorderColorR1, BorderColorG1, BorderColorB1 }
-		local BorderColorHex = RGBToWoWColorCode(BorderColorR1, BorderColorG1, BorderColorB1)
-		BorderColorExample:SetText(BorderColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BorderColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BorderColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BorderColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BorderColorGBg:SetPoint("LEFT", BorderColorR, "RIGHT", 10, 0)
-
-	local BorderColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	BorderColorG:SetSize(30, 20)
-	BorderColorG:SetPoint("LEFT", BorderColorR, "RIGHT", 14, 0)
-	BorderColorG:SetAutoFocus(false)
-	BorderColorG:SetNumeric(true)
-	BorderColorG:SetMaxLetters(3)
-	BorderColorG:SetMultiLine(false)
-	BorderColorG:EnableMouse(true)
-	BorderColorG:EnableKeyboard(true)
-	BorderColorG:SetFontObject("GameFontHighlight")
-	BorderColorG:SetFont(peFontString, FontSize, "")
-	BorderColorG:SetText(tostring(BorderColorG1 * 255))
-	BorderColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BorderColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BorderColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(BorderColorG:GetText())
-		if new == nil then
-			BorderColorG1 = 0
-		elseif new > 254 then
-			BorderColorG1 = 1
-		else
-			BorderColorG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BorderColor = { BorderColorR1, BorderColorG1, BorderColorB1 }
-		local BorderColorHex = RGBToWoWColorCode(BorderColorR1, BorderColorG1, BorderColorB1)
-		BorderColorExample:SetText(BorderColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local BorderColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	BorderColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	BorderColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	BorderColorBBg:SetPoint("LEFT", BorderColorG, "RIGHT", 10, 0)
-
-	local BorderColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	BorderColorB:SetSize(30, 20)
-	BorderColorB:SetPoint("LEFT", BorderColorG, "RIGHT", 14, 0)
-	BorderColorB:SetAutoFocus(false)
-	BorderColorB:SetNumeric(true)
-	BorderColorB:SetMaxLetters(3)
-	BorderColorB:SetMultiLine(false)
-	BorderColorB:EnableMouse(true)
-	BorderColorB:EnableKeyboard(true)
-	BorderColorB:SetFontObject("GameFontHighlight")
-	BorderColorB:SetFont(peFontString, FontSize, "")
-	BorderColorB:SetText(tostring(BorderColorB1 * 255))
-	BorderColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	BorderColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	BorderColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(BorderColorB:GetText())
-		if new == nil then
-			BorderColorB1 = 0
-		elseif new > 254 then
-			BorderColorB1 = 1
-		else
-			BorderColorB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.BorderColor = { BorderColorR1, BorderColorG1, BorderColorB1 }
-		local BorderColorHex = RGBToWoWColorCode(BorderColorR1, BorderColorG1, BorderColorB1)
-		BorderColorExample:SetText(BorderColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local MainButtonColorHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	MainButtonColorHeader:SetFontObject(UIFontBasic)
-	MainButtonColorHeader:SetPoint("TOPLEFT", BorderColorHeader, "BOTTOMLEFT", 0, -25)
-	MainButtonColorHeader:SetText("Main Buttons")
-
-	local MainButtonColorRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainButtonColorRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainButtonColorRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainButtonColorRBg:SetPoint("LEFT", MainButtonColorHeader, "RIGHT", 10, 0)
-
-	local MainButtonColorR = CreateFrame("EditBox", nil, ColorsFrame)
-	MainButtonColorR:SetSize(30, 20)
-	MainButtonColorR:SetPoint("LEFT", MainButtonColorHeader, "RIGHT", 14, 0)
-	MainButtonColorR:SetAutoFocus(false)
-	MainButtonColorR:SetNumeric(true)
-	MainButtonColorR:SetMaxLetters(3)
-	MainButtonColorR:SetMultiLine(false)
-	MainButtonColorR:EnableMouse(true)
-	MainButtonColorR:EnableKeyboard(true)
-	MainButtonColorR:SetFontObject("GameFontHighlight")
-	MainButtonColorR:SetFont(peFontString, FontSize, "")
-	MainButtonColorR:SetText(tostring(MainButtonColorR1 * 255))
-	MainButtonColorR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainButtonColorR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainButtonColorR:SetScript("OnTextChanged", function()
-		local new = tonumber(MainButtonColorR:GetText())
-		if new == nil then
-			MainButtonColorR1 = 0
-		elseif new > 254 then
-			MainButtonColorR1 = 1
-		else
-			MainButtonColorR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.MainButtonColor = { MainButtonColorR1, MainButtonColorG1, MainButtonColorB1 }
-		local MainButtonColorHex = RGBToWoWColorCode(MainButtonColorR1, MainButtonColorG1, MainButtonColorB1)
-		MainButtonColorExample:SetText(MainButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local MainButtonColorGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainButtonColorGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainButtonColorGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainButtonColorGBg:SetPoint("LEFT", MainButtonColorR, "RIGHT", 10, 0)
-
-	local MainButtonColorG = CreateFrame("EditBox", nil, ColorsFrame)
-	MainButtonColorG:SetSize(30, 20)
-	MainButtonColorG:SetPoint("LEFT", MainButtonColorR, "RIGHT", 14, 0)
-	MainButtonColorG:SetAutoFocus(false)
-	MainButtonColorG:SetNumeric(true)
-	MainButtonColorG:SetMaxLetters(3)
-	MainButtonColorG:SetMultiLine(false)
-	MainButtonColorG:EnableMouse(true)
-	MainButtonColorG:EnableKeyboard(true)
-	MainButtonColorG:SetFontObject("GameFontHighlight")
-	MainButtonColorG:SetFont(peFontString, FontSize, "")
-	MainButtonColorG:SetText(tostring(MainButtonColorG1 * 255))
-	MainButtonColorG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainButtonColorG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainButtonColorG:SetScript("OnTextChanged", function()
-		local new = tonumber(MainButtonColorG:GetText())
-		if new == nil then
-			MainButtonColorG1 = 0
-		elseif new > 254 then
-			MainButtonColorG1 = 1
-		else
-			MainButtonColorG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.MainButtonColor = { MainButtonColorR1, MainButtonColorG1, MainButtonColorB1 }
-		local MainButtonColorHex = RGBToWoWColorCode(MainButtonColorR1, MainButtonColorG1, MainButtonColorB1)
-		MainButtonColorExample:SetText(MainButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local MainButtonColorBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	MainButtonColorBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	MainButtonColorBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	MainButtonColorBBg:SetPoint("LEFT", MainButtonColorG, "RIGHT", 10, 0)
-
-	local MainButtonColorB = CreateFrame("EditBox", nil, ColorsFrame)
-	MainButtonColorB:SetSize(30, 20)
-	MainButtonColorB:SetPoint("LEFT", MainButtonColorG, "RIGHT", 14, 0)
-	MainButtonColorB:SetAutoFocus(false)
-	MainButtonColorB:SetNumeric(true)
-	MainButtonColorB:SetMaxLetters(3)
-	MainButtonColorB:SetMultiLine(false)
-	MainButtonColorB:EnableMouse(true)
-	MainButtonColorB:EnableKeyboard(true)
-	MainButtonColorB:SetFontObject("GameFontHighlight")
-	MainButtonColorB:SetFont(peFontString, FontSize, "")
-	MainButtonColorB:SetText(tostring(MainButtonColorB1 * 255))
-	MainButtonColorB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	MainButtonColorB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	MainButtonColorB:SetScript("OnTextChanged", function()
-		local new = tonumber(MainButtonColorB:GetText())
-		if new == nil then
-			MainButtonColorB1 = 0
-		elseif new > 254 then
-			MainButtonColorB1 = 1
-		else
-			MainButtonColorB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.MainButtonColor = { MainButtonColorR1, MainButtonColorG1, MainButtonColorB1 }
-		local MainButtonColorHex = RGBToWoWColorCode(MainButtonColorR1, MainButtonColorG1, MainButtonColorB1)
-		MainButtonColorExample:SetText(MainButtonColorHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local SettingsWindowBackgroundHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	SettingsWindowBackgroundHeader:SetFontObject(UIFontBasic)
-	SettingsWindowBackgroundHeader:SetPoint("TOPLEFT", MainButtonColorHeader, "BOTTOMLEFT", 0, -25)
-	SettingsWindowBackgroundHeader:SetText("Settings Window Background")
-
-	local SettingsWindowBackgroundRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SettingsWindowBackgroundRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SettingsWindowBackgroundRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SettingsWindowBackgroundRBg:SetPoint("LEFT", SettingsWindowBackgroundHeader, "RIGHT", 10, 0)
-
-	local SettingsWindowBackgroundR = CreateFrame("EditBox", nil, ColorsFrame)
-	SettingsWindowBackgroundR:SetSize(30, 20)
-	SettingsWindowBackgroundR:SetPoint("LEFT", SettingsWindowBackgroundHeader, "RIGHT", 14, 0)
-	SettingsWindowBackgroundR:SetAutoFocus(false)
-	SettingsWindowBackgroundR:SetNumeric(true)
-	SettingsWindowBackgroundR:SetMaxLetters(3)
-	SettingsWindowBackgroundR:SetMultiLine(false)
-	SettingsWindowBackgroundR:EnableMouse(true)
-	SettingsWindowBackgroundR:EnableKeyboard(true)
-	SettingsWindowBackgroundR:SetFontObject("GameFontHighlight")
-	SettingsWindowBackgroundR:SetFont(peFontString, FontSize, "")
-	SettingsWindowBackgroundR:SetText(tostring(SettingsWindowBackgroundR1 * 255))
-	SettingsWindowBackgroundR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundR:SetScript("OnTextChanged", function()
-		local new = tonumber(SettingsWindowBackgroundR:GetText())
-		if new == nil then
-			SettingsWindowBackgroundR1 = 0
-		elseif new > 254 then
-			SettingsWindowBackgroundR1 = 1
-		else
-			SettingsWindowBackgroundR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.SettingsWindowBackground = { SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1 }
-		local SettingsWindowBackgroundHex = RGBToWoWColorCode(SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1)
-		SettingsWindowBackgroundExample:SetText(SettingsWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local SettingsWindowBackgroundGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SettingsWindowBackgroundGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SettingsWindowBackgroundGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SettingsWindowBackgroundGBg:SetPoint("LEFT", SettingsWindowBackgroundR, "RIGHT", 10, 0)
-
-	local SettingsWindowBackgroundG = CreateFrame("EditBox", nil, ColorsFrame)
-	SettingsWindowBackgroundG:SetSize(30, 20)
-	SettingsWindowBackgroundG:SetPoint("LEFT", SettingsWindowBackgroundR, "RIGHT", 14, 0)
-	SettingsWindowBackgroundG:SetAutoFocus(false)
-	SettingsWindowBackgroundG:SetNumeric(true)
-	SettingsWindowBackgroundG:SetMaxLetters(3)
-	SettingsWindowBackgroundG:SetMultiLine(false)
-	SettingsWindowBackgroundG:EnableMouse(true)
-	SettingsWindowBackgroundG:EnableKeyboard(true)
-	SettingsWindowBackgroundG:SetFontObject("GameFontHighlight")
-	SettingsWindowBackgroundG:SetFont(peFontString, FontSize, "")
-	SettingsWindowBackgroundG:SetText(tostring(SettingsWindowBackgroundG1 * 255))
-	SettingsWindowBackgroundG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundG:SetScript("OnTextChanged", function()
-		local new = tonumber(SettingsWindowBackgroundG:GetText())
-		if new == nil then
-			SettingsWindowBackgroundG1 = 0
-		elseif new > 254 then
-			SettingsWindowBackgroundG1 = 1
-		else
-			SettingsWindowBackgroundG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.SettingsWindowBackground = { SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1 }
-		local SettingsWindowBackgroundHex = RGBToWoWColorCode(SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1)
-		SettingsWindowBackgroundExample:SetText(SettingsWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local SettingsWindowBackgroundBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	SettingsWindowBackgroundBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	SettingsWindowBackgroundBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	SettingsWindowBackgroundBBg:SetPoint("LEFT", SettingsWindowBackgroundG, "RIGHT", 10, 0)
-
-	local SettingsWindowBackgroundB = CreateFrame("EditBox", nil, ColorsFrame)
-	SettingsWindowBackgroundB:SetSize(30, 20)
-	SettingsWindowBackgroundB:SetPoint("LEFT", SettingsWindowBackgroundG, "RIGHT", 14, 0)
-	SettingsWindowBackgroundB:SetAutoFocus(false)
-	SettingsWindowBackgroundB:SetNumeric(true)
-	SettingsWindowBackgroundB:SetMaxLetters(3)
-	SettingsWindowBackgroundB:SetMultiLine(false)
-	SettingsWindowBackgroundB:EnableMouse(true)
-	SettingsWindowBackgroundB:EnableKeyboard(true)
-	SettingsWindowBackgroundB:SetFontObject("GameFontHighlight")
-	SettingsWindowBackgroundB:SetFont(peFontString, FontSize, "")
-	SettingsWindowBackgroundB:SetText(tostring(SettingsWindowBackgroundB1 * 255))
-	SettingsWindowBackgroundB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	SettingsWindowBackgroundB:SetScript("OnTextChanged", function()
-		local new = tonumber(SettingsWindowBackgroundB:GetText())
-		if new == nil then
-			SettingsWindowBackgroundB1 = 0
-		elseif new > 254 then
-			SettingsWindowBackgroundB1 = 1
-		else
-			SettingsWindowBackgroundB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.SettingsWindowBackground = { SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1 }
-		local SettingsWindowBackgroundHex = RGBToWoWColorCode(SettingsWindowBackgroundR1, SettingsWindowBackgroundG1,
-			SettingsWindowBackgroundB1)
-		SettingsWindowBackgroundExample:SetText(SettingsWindowBackgroundHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local ScrollBarColorsHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	ScrollBarColorsHeader:SetFontObject(UIFontBasic)
-	ScrollBarColorsHeader:SetPoint("TOPLEFT", SettingsWindowBackgroundHeader, "BOTTOMLEFT", 0, -25)
-	ScrollBarColorsHeader:SetText("Scroll Bar Buttons")
-
-	local ScrollBarColorsRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	ScrollBarColorsRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	ScrollBarColorsRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	ScrollBarColorsRBg:SetPoint("LEFT", ScrollBarColorsHeader, "RIGHT", 10, 0)
-
-	local ScrollBarColorsR = CreateFrame("EditBox", nil, ColorsFrame)
-	ScrollBarColorsR:SetSize(30, 20)
-	ScrollBarColorsR:SetPoint("LEFT", ScrollBarColorsHeader, "RIGHT", 14, 0)
-	ScrollBarColorsR:SetAutoFocus(false)
-	ScrollBarColorsR:SetNumeric(true)
-	ScrollBarColorsR:SetMaxLetters(3)
-	ScrollBarColorsR:SetMultiLine(false)
-	ScrollBarColorsR:EnableMouse(true)
-	ScrollBarColorsR:EnableKeyboard(true)
-	ScrollBarColorsR:SetFontObject("GameFontHighlight")
-	ScrollBarColorsR:SetFont(peFontString, FontSize, "")
-	ScrollBarColorsR:SetText(tostring(ScrollBarColorsR1 * 255))
-	ScrollBarColorsR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsR:SetScript("OnTextChanged", function()
-		local new = tonumber(ScrollBarColorsR:GetText())
-		if new == nil then
-			ScrollBarColorsR1 = 0
-		elseif new > 254 then
-			ScrollBarColorsR1 = 1
-		else
-			ScrollBarColorsR1 = new / 255
-		end
-		ProEnchantersOptions.Colors.ScrollBarColors = { ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1 }
-		local ScrollBarColorsHex = RGBToWoWColorCode(ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1)
-		ScrollBarColorsExample:SetText(ScrollBarColorsHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local ScrollBarColorsGBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	ScrollBarColorsGBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	ScrollBarColorsGBg:SetSize(34, 24)                                 -- Adjust size as needed
-	ScrollBarColorsGBg:SetPoint("LEFT", ScrollBarColorsR, "RIGHT", 10, 0)
-
-	local ScrollBarColorsG = CreateFrame("EditBox", nil, ColorsFrame)
-	ScrollBarColorsG:SetSize(30, 20)
-	ScrollBarColorsG:SetPoint("LEFT", ScrollBarColorsR, "RIGHT", 14, 0)
-	ScrollBarColorsG:SetAutoFocus(false)
-	ScrollBarColorsG:SetNumeric(true)
-	ScrollBarColorsG:SetMaxLetters(3)
-	ScrollBarColorsG:SetMultiLine(false)
-	ScrollBarColorsG:EnableMouse(true)
-	ScrollBarColorsG:EnableKeyboard(true)
-	ScrollBarColorsG:SetFontObject("GameFontHighlight")
-	ScrollBarColorsG:SetFont(peFontString, FontSize, "")
-	ScrollBarColorsG:SetText(tostring(ScrollBarColorsG1 * 255))
-	ScrollBarColorsG:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsG:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsG:SetScript("OnTextChanged", function()
-		local new = tonumber(ScrollBarColorsG:GetText())
-		if new == nil then
-			ScrollBarColorsG1 = 0
-		elseif new > 254 then
-			ScrollBarColorsG1 = 1
-		else
-			ScrollBarColorsG1 = new / 255
-		end
-		ProEnchantersOptions.Colors.ScrollBarColors = { ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1 }
-		local ScrollBarColorsHex = RGBToWoWColorCode(ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1)
-		ScrollBarColorsExample:SetText(ScrollBarColorsHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local ScrollBarColorsBBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	ScrollBarColorsBBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	ScrollBarColorsBBg:SetSize(34, 24)                                 -- Adjust size as needed
-	ScrollBarColorsBBg:SetPoint("LEFT", ScrollBarColorsG, "RIGHT", 10, 0)
-
-	local ScrollBarColorsB = CreateFrame("EditBox", nil, ColorsFrame)
-	ScrollBarColorsB:SetSize(30, 20)
-	ScrollBarColorsB:SetPoint("LEFT", ScrollBarColorsG, "RIGHT", 14, 0)
-	ScrollBarColorsB:SetAutoFocus(false)
-	ScrollBarColorsB:SetNumeric(true)
-	ScrollBarColorsB:SetMaxLetters(3)
-	ScrollBarColorsB:SetMultiLine(false)
-	ScrollBarColorsB:EnableMouse(true)
-	ScrollBarColorsB:EnableKeyboard(true)
-	ScrollBarColorsB:SetFontObject("GameFontHighlight")
-	ScrollBarColorsB:SetFont(peFontString, FontSize, "")
-	ScrollBarColorsB:SetText(tostring(ScrollBarColorsB1 * 255))
-	ScrollBarColorsB:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsB:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	ScrollBarColorsB:SetScript("OnTextChanged", function()
-		local new = tonumber(ScrollBarColorsB:GetText())
-		if new == nil then
-			ScrollBarColorsB1 = 0
-		elseif new > 254 then
-			ScrollBarColorsB1 = 1
-		else
-			ScrollBarColorsB1 = new / 255
-		end
-		ProEnchantersOptions.Colors.ScrollBarColors = { ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1 }
-		local ScrollBarColorsHex = RGBToWoWColorCode(ScrollBarColorsR1, ScrollBarColorsG1, ScrollBarColorsB1)
-		ScrollBarColorsExample:SetText(ScrollBarColorsHex .. "EXAMPLE" .. ColorClose)
-	end)
-
-	local OpacityAmountHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	OpacityAmountHeader:SetFontObject(UIFontBasic)
-	OpacityAmountHeader:SetPoint("TOPLEFT", ScrollBarColorsHeader, "BOTTOMLEFT", 0, -25)
-	OpacityAmountHeader:SetText("Opacity Amount for Transparent Colors")
-
-	local OpacityAmountRBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	OpacityAmountRBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	OpacityAmountRBg:SetSize(34, 24)                                 -- Adjust size as needed
-	OpacityAmountRBg:SetPoint("LEFT", OpacityAmountHeader, "RIGHT", 10, 0)
-
-	local OpacityAmountR = CreateFrame("EditBox", nil, ColorsFrame)
-	OpacityAmountR:SetSize(30, 20)
-	OpacityAmountR:SetPoint("LEFT", OpacityAmountHeader, "RIGHT", 14, 0)
-	OpacityAmountR:SetAutoFocus(false)
-	OpacityAmountR:SetNumeric(true)
-	OpacityAmountR:SetMaxLetters(3)
-	OpacityAmountR:SetMultiLine(false)
-	OpacityAmountR:EnableMouse(true)
-	OpacityAmountR:EnableKeyboard(true)
-	OpacityAmountR:SetFontObject("GameFontHighlight")
-	OpacityAmountR:SetFont(peFontString, FontSize, "")
-	OpacityAmountR:SetText(tostring(OpacityAmountR1 * 100))
-	OpacityAmountR:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-	OpacityAmountR:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-	OpacityAmountR:SetScript("OnTextChanged", function()
-		local new = tonumber(OpacityAmountR:GetText())
-		if new == nil then
-			OpacityAmountR1 = 0
-		elseif new > 99 then
-			OpacityAmountR1 = 1
-		else
-			OpacityAmountR1 = new / 100
-		end
-		ProEnchantersOptions.Colors.OpacityAmount = OpacityAmountR1
-	end)
-
-	-- Create Bottom Bar	
-	local closeBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(400, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOM", ColorsFrame, "BOTTOM", 0, 0)
-
-	-- Create Color Theme Buttons
-	local redTheme = CreateFrame("Button", nil, ColorsFrame)
-	redTheme:SetPoint("BOTTOMLEFT", closeBg, "TOPLEFT", 20, 15)
-	redTheme:SetText("Red")
-	redTheme:SetSize(50, 25) -- Adjust size as needed
-	local redThemeText = redTheme:GetFontString()
-	redThemeText:SetFont(peFontString, FontSize, "")
-	redTheme:SetNormalFontObject("GameFontHighlight")
-	redTheme:SetHighlightFontObject("GameFontNormal")
-	redTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(100))
-		TopBarColorG:SetText(tostring(2))
-		TopBarColorB:SetText(tostring(2))
-		SecondaryBarColorR:SetText(tostring(140))
-		SecondaryBarColorG:SetText(tostring(48))
-		SecondaryBarColorB:SetText(tostring(48))
-		MainWindowBackgroundR:SetText(tostring(80))
-		MainWindowBackgroundG:SetText(tostring(26))
-		MainWindowBackgroundB:SetText(tostring(22))
-		BottomBarColorR:SetText(tostring(80))
-		BottomBarColorG:SetText(tostring(2))
-		BottomBarColorB:SetText(tostring(2))
-		EnchantsButtonColorR:SetText(tostring(80))
-		EnchantsButtonColorG:SetText(tostring(2))
-		EnchantsButtonColorB:SetText(tostring(2))
-		EnchantsButtonColorInactiveR:SetText(tostring(70))
-		EnchantsButtonColorInactiveG:SetText(tostring(70))
-		EnchantsButtonColorInactiveB:SetText(tostring(70))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(100))
-		MainButtonColorG:SetText(tostring(26))
-		MainButtonColorB:SetText(tostring(22))
-		SettingsWindowBackgroundR:SetText(tostring(140))
-		SettingsWindowBackgroundG:SetText(tostring(48))
-		SettingsWindowBackgroundB:SetText(tostring(50))
-		ScrollBarColorsR:SetText(tostring(150))
-		ScrollBarColorsG:SetText(tostring(2))
-		ScrollBarColorsB:SetText(tostring(2))
-		OpacityAmountR:SetText(tostring(50))
-	end)
-
-	local greenTheme = CreateFrame("Button", nil, ColorsFrame)
-	greenTheme:SetPoint("LEFT", redTheme, "RIGHT", 10, 0)
-	greenTheme:SetText("Green")
-	greenTheme:SetSize(50, 25) -- Adjust size as needed
-	local greenThemeText = greenTheme:GetFontString()
-	greenThemeText:SetFont(peFontString, FontSize, "")
-	greenTheme:SetNormalFontObject("GameFontHighlight")
-	greenTheme:SetHighlightFontObject("GameFontNormal")
-	greenTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(2))
-		TopBarColorG:SetText(tostring(100))
-		TopBarColorB:SetText(tostring(2))
-		SecondaryBarColorR:SetText(tostring(48))
-		SecondaryBarColorG:SetText(tostring(140))
-		SecondaryBarColorB:SetText(tostring(48))
-		MainWindowBackgroundR:SetText(tostring(22))
-		MainWindowBackgroundG:SetText(tostring(80))
-		MainWindowBackgroundB:SetText(tostring(22))
-		BottomBarColorR:SetText(tostring(2))
-		BottomBarColorG:SetText(tostring(80))
-		BottomBarColorB:SetText(tostring(2))
-		EnchantsButtonColorR:SetText(tostring(2))
-		EnchantsButtonColorG:SetText(tostring(80))
-		EnchantsButtonColorB:SetText(tostring(2))
-		EnchantsButtonColorInactiveR:SetText(tostring(70))
-		EnchantsButtonColorInactiveG:SetText(tostring(70))
-		EnchantsButtonColorInactiveB:SetText(tostring(70))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(22))
-		MainButtonColorG:SetText(tostring(100))
-		MainButtonColorB:SetText(tostring(22))
-		SettingsWindowBackgroundR:SetText(tostring(50))
-		SettingsWindowBackgroundG:SetText(tostring(140))
-		SettingsWindowBackgroundB:SetText(tostring(50))
-		ScrollBarColorsR:SetText(tostring(2))
-		ScrollBarColorsG:SetText(tostring(150))
-		ScrollBarColorsB:SetText(tostring(2))
-		OpacityAmountR:SetText(tostring(50))
-	end)
-
-	local blueTheme = CreateFrame("Button", nil, ColorsFrame)
-	blueTheme:SetPoint("LEFT", greenTheme, "RIGHT", 10, 0)
-	blueTheme:SetText("Blue")
-	blueTheme:SetSize(50, 25) -- Adjust size as needed
-	local blueThemeText = blueTheme:GetFontString()
-	blueThemeText:SetFont(peFontString, FontSize, "")
-	blueTheme:SetNormalFontObject("GameFontHighlight")
-	blueTheme:SetHighlightFontObject("GameFontNormal")
-	blueTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(2))
-		TopBarColorG:SetText(tostring(2))
-		TopBarColorB:SetText(tostring(100))
-		SecondaryBarColorR:SetText(tostring(50))
-		SecondaryBarColorG:SetText(tostring(50))
-		SecondaryBarColorB:SetText(tostring(140))
-		MainWindowBackgroundR:SetText(tostring(22))
-		MainWindowBackgroundG:SetText(tostring(22))
-		MainWindowBackgroundB:SetText(tostring(80))
-		BottomBarColorR:SetText(tostring(2))
-		BottomBarColorG:SetText(tostring(2))
-		BottomBarColorB:SetText(tostring(80))
-		EnchantsButtonColorR:SetText(tostring(2))
-		EnchantsButtonColorG:SetText(tostring(2))
-		EnchantsButtonColorB:SetText(tostring(80))
-		EnchantsButtonColorInactiveR:SetText(tostring(70))
-		EnchantsButtonColorInactiveG:SetText(tostring(70))
-		EnchantsButtonColorInactiveB:SetText(tostring(70))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(22))
-		MainButtonColorG:SetText(tostring(22))
-		MainButtonColorB:SetText(tostring(100))
-		SettingsWindowBackgroundR:SetText(tostring(50))
-		SettingsWindowBackgroundG:SetText(tostring(50))
-		SettingsWindowBackgroundB:SetText(tostring(140))
-		ScrollBarColorsR:SetText(tostring(2))
-		ScrollBarColorsG:SetText(tostring(2))
-		ScrollBarColorsB:SetText(tostring(150))
-		OpacityAmountR:SetText(tostring(50))
-	end)
-
-	local purpleTheme = CreateFrame("Button", nil, ColorsFrame)
-	purpleTheme:SetPoint("LEFT", blueTheme, "RIGHT", 10, 0)
-	purpleTheme:SetText("Purple")
-	purpleTheme:SetSize(50, 25) -- Adjust size as needed
-	local purpleThemeText = purpleTheme:GetFontString()
-	purpleThemeText:SetFont(peFontString, FontSize, "")
-	purpleTheme:SetNormalFontObject("GameFontHighlight")
-	purpleTheme:SetHighlightFontObject("GameFontNormal")
-	purpleTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(50))
-		TopBarColorG:SetText(tostring(0))
-		TopBarColorB:SetText(tostring(50))
-		SecondaryBarColorR:SetText(tostring(30))
-		SecondaryBarColorG:SetText(tostring(0))
-		SecondaryBarColorB:SetText(tostring(30))
-		MainWindowBackgroundR:SetText(tostring(0))
-		MainWindowBackgroundG:SetText(tostring(0))
-		MainWindowBackgroundB:SetText(tostring(0))
-		BottomBarColorR:SetText(tostring(30))
-		BottomBarColorG:SetText(tostring(0))
-		BottomBarColorB:SetText(tostring(30))
-		EnchantsButtonColorR:SetText(tostring(70))
-		EnchantsButtonColorG:SetText(tostring(0))
-		EnchantsButtonColorB:SetText(tostring(70))
-		EnchantsButtonColorInactiveR:SetText(tostring(20))
-		EnchantsButtonColorInactiveG:SetText(tostring(20))
-		EnchantsButtonColorInactiveB:SetText(tostring(20))
-		BorderColorR:SetText(tostring(90))
-		BorderColorG:SetText(tostring(0))
-		BorderColorB:SetText(tostring(90))
-		MainButtonColorR:SetText(tostring(90))
-		MainButtonColorG:SetText(tostring(0))
-		MainButtonColorB:SetText(tostring(90))
-		SettingsWindowBackgroundR:SetText(tostring(20))
-		SettingsWindowBackgroundG:SetText(tostring(0))
-		SettingsWindowBackgroundB:SetText(tostring(20))
-		ScrollBarColorsR:SetText(tostring(140))
-		ScrollBarColorsG:SetText(tostring(0))
-		ScrollBarColorsB:SetText(tostring(140))
-		OpacityAmountR:SetText(tostring(80))
-	end)
-
-	local lightTheme = CreateFrame("Button", nil, ColorsFrame)
-	lightTheme:SetPoint("LEFT", purpleTheme, "RIGHT", 10, 0)
-	lightTheme:SetText("Light")
-	lightTheme:SetSize(50, 25) -- Adjust size as needed
-	local lightThemeText = lightTheme:GetFontString()
-	lightThemeText:SetFont(peFontString, FontSize, "")
-	lightTheme:SetNormalFontObject("GameFontHighlight")
-	lightTheme:SetHighlightFontObject("GameFontNormal")
-	lightTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(160))
-		TopBarColorG:SetText(tostring(160))
-		TopBarColorB:SetText(tostring(160))
-		SecondaryBarColorR:SetText(tostring(190))
-		SecondaryBarColorG:SetText(tostring(190))
-		SecondaryBarColorB:SetText(tostring(190))
-		MainWindowBackgroundR:SetText(tostring(255))
-		MainWindowBackgroundG:SetText(tostring(255))
-		MainWindowBackgroundB:SetText(tostring(255))
-		BottomBarColorR:SetText(tostring(140))
-		BottomBarColorG:SetText(tostring(140))
-		BottomBarColorB:SetText(tostring(140))
-		EnchantsButtonColorR:SetText(tostring(160))
-		EnchantsButtonColorG:SetText(tostring(160))
-		EnchantsButtonColorB:SetText(tostring(160))
-		EnchantsButtonColorInactiveR:SetText(tostring(70))
-		EnchantsButtonColorInactiveG:SetText(tostring(70))
-		EnchantsButtonColorInactiveB:SetText(tostring(70))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(160))
-		MainButtonColorG:SetText(tostring(160))
-		MainButtonColorB:SetText(tostring(160))
-		SettingsWindowBackgroundR:SetText(tostring(190))
-		SettingsWindowBackgroundG:SetText(tostring(190))
-		SettingsWindowBackgroundB:SetText(tostring(190))
-		ScrollBarColorsR:SetText(tostring(180))
-		ScrollBarColorsG:SetText(tostring(180))
-		ScrollBarColorsB:SetText(tostring(180))
-		OpacityAmountR:SetText(tostring(50))
-	end)
-
-	local darkTheme = CreateFrame("Button", nil, ColorsFrame)
-	darkTheme:SetPoint("LEFT", lightTheme, "RIGHT", 10, 0)
-	darkTheme:SetText("Dark")
-	darkTheme:SetSize(50, 25) -- Adjust size as needed
-	local darkThemeText = darkTheme:GetFontString()
-	darkThemeText:SetFont(peFontString, FontSize, "")
-	darkTheme:SetNormalFontObject("GameFontHighlight")
-	darkTheme:SetHighlightFontObject("GameFontNormal")
-	darkTheme:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(25))
-		TopBarColorG:SetText(tostring(25))
-		TopBarColorB:SetText(tostring(25))
-		SecondaryBarColorR:SetText(tostring(40))
-		SecondaryBarColorG:SetText(tostring(40))
-		SecondaryBarColorB:SetText(tostring(40))
-		MainWindowBackgroundR:SetText(tostring(0))
-		MainWindowBackgroundG:SetText(tostring(0))
-		MainWindowBackgroundB:SetText(tostring(0))
-		BottomBarColorR:SetText(tostring(10))
-		BottomBarColorG:SetText(tostring(10))
-		BottomBarColorB:SetText(tostring(10))
-		EnchantsButtonColorR:SetText(tostring(25))
-		EnchantsButtonColorG:SetText(tostring(25))
-		EnchantsButtonColorB:SetText(tostring(25))
-		EnchantsButtonColorInactiveR:SetText(tostring(0))
-		EnchantsButtonColorInactiveG:SetText(tostring(0))
-		EnchantsButtonColorInactiveB:SetText(tostring(0))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(25))
-		MainButtonColorG:SetText(tostring(25))
-		MainButtonColorB:SetText(tostring(25))
-		SettingsWindowBackgroundR:SetText(tostring(40))
-		SettingsWindowBackgroundG:SetText(tostring(40))
-		SettingsWindowBackgroundB:SetText(tostring(40))
-		ScrollBarColorsR:SetText(tostring(75))
-		ScrollBarColorsG:SetText(tostring(75))
-		ScrollBarColorsB:SetText(tostring(75))
-		OpacityAmountR:SetText(tostring(75))
-	end)
-
-	-- Create Color Theme Bg's	
-	local redBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	redBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	redBg:SetPoint("TOPLEFT", redTheme, "TOPLEFT", 0, 0)
-	redBg:SetPoint("BOTTOMRIGHT", redTheme, "BOTTOMRIGHT", 0, 0)
-
-	local greenBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	greenBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	greenBg:SetPoint("TOPLEFT", greenTheme, "TOPLEFT", 0, 0)
-	greenBg:SetPoint("BOTTOMRIGHT", greenTheme, "BOTTOMRIGHT", 0, 0)
-
-	local blueBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	blueBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	blueBg:SetPoint("TOPLEFT", blueTheme, "TOPLEFT", 0, 0)
-	blueBg:SetPoint("BOTTOMRIGHT", blueTheme, "BOTTOMRIGHT", 0, 0)
-
-	local purpleBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	purpleBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	purpleBg:SetPoint("TOPLEFT", purpleTheme, "TOPLEFT", 0, 0)
-	purpleBg:SetPoint("BOTTOMRIGHT", purpleTheme, "BOTTOMRIGHT", 0, 0)
-
-	local lightBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	lightBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	lightBg:SetPoint("TOPLEFT", lightTheme, "TOPLEFT", 0, 0)
-	lightBg:SetPoint("BOTTOMRIGHT", lightTheme, "BOTTOMRIGHT", 0, 0)
-
-	local darkBg = ColorsFrame:CreateTexture(nil, "OVERLAY")
-	darkBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	darkBg:SetPoint("TOPLEFT", darkTheme, "TOPLEFT", 0, 0)
-	darkBg:SetPoint("BOTTOMRIGHT", darkTheme, "BOTTOMRIGHT", 0, 0)
-
-
-	-- Create a close button
-
-	local closeButton = CreateFrame("Button", nil, ColorsFrame)
-	closeButton:SetSize(50, 25)                                   -- Adjust size as needed
-	closeButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0) -- Adjust position as needed
-	closeButton:SetText("Close")
-	local closeButtonText = closeButton:GetFontString()
-	closeButtonText:SetFont(peFontString, FontSize, "")
-	closeButton:SetNormalFontObject("GameFontHighlight")
-	closeButton:SetHighlightFontObject("GameFontNormal")
-	closeButton:SetScript("OnClick", function()
+	customButton:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	UpdateCustomButton()
+
+	-- -----------------------------------------------------------------------
+	-- Bottom bar
+	-- -----------------------------------------------------------------------
+	-- 1 pixel in from the edges, so the window border stays visible around the bar
+	local closeBg = ColorsFrame:CreateTexture(nil, "BACKGROUND", nil, 1)
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	closeBg:SetSize(WIDTH - 2, 24)
+	closeBg:SetPoint("BOTTOMLEFT", ColorsFrame, "BOTTOMLEFT", 1, 1)
+
+	local backButton = CreateFrame("Button", nil, ColorsFrame)
+	backButton:SetSize(130, 25)
+	backButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
+	backButton:SetText("< Back to Settings")
+	backButton:GetFontString():SetFont(peFontString, FontSize, "")
+	backButton:SetNormalFontObject("GameFontHighlight")
+	backButton:SetHighlightFontObject("GameFontNormal")
+	backButton:SetScript("OnClick", function()
 		ColorsFrame:Hide()
+		if ProEnchantersOptionsFrame then
+			ProEnchantersOptionsFrame:Show()
+		end
 	end)
 
-	-- Create a reset button
-	local resetButton = CreateFrame("Button", nil, ColorsFrame)
-	resetButton:SetSize(90, 25)                                      -- Adjust size as needed
-	resetButton:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT", -10, 0) -- Adjust position as needed
-	resetButton:SetText("Reset to Default")
-	local resetButtonText = resetButton:GetFontString()
-	resetButtonText:SetFont(peFontString, FontSize, "")
-	resetButton:SetNormalFontObject("GameFontHighlight")
-	resetButton:SetHighlightFontObject("GameFontNormal")
-	resetButton:SetScript("OnClick", function()
-		TopBarColorR:SetText(tostring(22))
-		TopBarColorG:SetText(tostring(26))
-		TopBarColorB:SetText(tostring(48))
-		SecondaryBarColorR:SetText(tostring(49))
-		SecondaryBarColorG:SetText(tostring(48))
-		SecondaryBarColorB:SetText(tostring(77))
-		MainWindowBackgroundR:SetText(tostring(22))
-		MainWindowBackgroundG:SetText(tostring(26))
-		MainWindowBackgroundB:SetText(tostring(48))
-		BottomBarColorR:SetText(tostring(22))
-		BottomBarColorG:SetText(tostring(26))
-		BottomBarColorB:SetText(tostring(48))
-		EnchantsButtonColorR:SetText(tostring(22))
-		EnchantsButtonColorG:SetText(tostring(26))
-		EnchantsButtonColorB:SetText(tostring(48))
-		EnchantsButtonColorInactiveR:SetText(tostring(70))
-		EnchantsButtonColorInactiveG:SetText(tostring(70))
-		EnchantsButtonColorInactiveB:SetText(tostring(70))
-		BorderColorR:SetText(tostring(2))
-		BorderColorG:SetText(tostring(2))
-		BorderColorB:SetText(tostring(2))
-		MainButtonColorR:SetText(tostring(22))
-		MainButtonColorG:SetText(tostring(26))
-		MainButtonColorB:SetText(tostring(48))
-		SettingsWindowBackgroundR:SetText(tostring(49))
-		SettingsWindowBackgroundG:SetText(tostring(48))
-		SettingsWindowBackgroundB:SetText(tostring(77))
-		ScrollBarColorsR:SetText(tostring(75))
-		ScrollBarColorsG:SetText(tostring(75))
-		ScrollBarColorsB:SetText(tostring(120))
-		OpacityAmountR:SetText(tostring(50))
-	end)
+	local reloadBg = ColorsFrame:CreateTexture(nil, "OVERLAY", nil, 1)
+	reloadBg:SetColorTexture(unpack(ButtonStandardAndThumb))
+	reloadBg:SetSize(130, 21)
+	reloadBg:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT", -10, 2)
+	local reloadButton = CreateFrame("Button", nil, ColorsFrame)
+	reloadButton:SetSize(130, 21)
+	reloadButton:SetPoint("CENTER", reloadBg, "CENTER", 0, 0)
+	reloadButton:SetText("Reload to apply")
+	reloadButton:GetFontString():SetFont(peFontString, FontSize, "")
+	reloadButton:SetNormalFontObject("GameFontHighlight")
+	reloadButton:SetHighlightFontObject("GameFontNormal")
+	reloadButton:SetScript("OnClick", function() ReloadUI() end)
 
-	-- Help Reminder
-	local helpReminderHeader = ColorsFrame:CreateFontString(nil, "OVERLAY")
-	helpReminderHeader:SetFontObject(UIFontBasic)
-	helpReminderHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 6)
-	helpReminderHeader:SetText(STEELBLUE .. "Thanks for using Pro Enchanters!" .. ColorClose)
+	changedText = ColorsFrame:CreateFontString(nil, "OVERLAY")
+	changedText:SetFontObject(UIFontBasic)
+	changedText:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 6)
+
+	-- Every time it opens: show the saved colors
+	ColorsFrame:SetScript("OnShow", function()
+		colors = ProEnchantersOptions.Colors
+		for _, slot in ipairs(PE_COLOR_SLOTS) do
+			local r, g, b = rgb(slot.key)
+			rows[slot.key].swatch.color:SetColorTexture(r, g, b, 1)
+			for i, v in ipairs({ r, g, b }) do
+				rows[slot.key].boxes[i]:SetText(tostring(to255(v)))
+			end
+		end
+		slider:SetValue(math.floor((tonumber(colors.OpacityAmount) or 0.5) * 100 + 0.5))
+		UpdatePreview()
+		changedText:SetText(STEELBLUE .. "Colors apply to the addon after a reload" .. ColorClose)
+	end)
+	ColorsFrame:SetScript("OnHide", function()
+		if ColorPickerFrame and ColorPickerFrame:IsShown() then
+			ColorPickerFrame:Hide()
+		end
+	end)
 
 	return ColorsFrame
 end
@@ -7752,10 +7173,10 @@ function ProEnchantersCreateSoundsFrame()
 
 
 	-- Create a close button background
-	local closeBg = SoundsFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = SoundsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", SoundsFrame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", SoundsFrame, "BOTTOMLEFT", 1, 1)
 
 
 	local closeButton2 = CreateFrame("Button", nil, SoundsFrame)
@@ -7821,10 +7242,10 @@ function ProEnchantersCreatePopupFrame()
 	bgTexture:SetPoint("TOP", PopupFrame, "TOP", 0, -25)
 
 	-- Create a title background
-	local titleBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	local titleBg = PopupFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(600, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", PopupFrame, "TOP", 0, 0)
+	titleBg:SetSize(600 - 2, 24)                        -- Adjust size as needed
+	titleBg:SetPoint("TOP", PopupFrame, "TOP", 0, -1)
 
 	-- Create a title
 	local popupName = PopupFrame:CreateFontString(nil, "OVERLAY")
@@ -8119,10 +7540,10 @@ function ProEnchantersCreatePopupFrame()
 	popupHideExpenseFrames()
 
 	-- Create a close button background
-	local closeBg = PopupFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = PopupFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(600, 25)  -- Adjust size as needed
-	closeBg:SetPoint("BOTTOM", PopupFrame, "BOTTOM", 0, 0)
+	closeBg:SetSize(600 - 2, 24)  -- Adjust size as needed
+	closeBg:SetPoint("BOTTOM", PopupFrame, "BOTTOM", 0, 1)
 
 	local button1 = CreateFrame("Button", nil, PopupFrame)
 	button1:SetSize(60, 15)                                 -- Adjust size as needed
@@ -8323,8 +7744,8 @@ function ProEnchantersCreatePopupFrame()
 
 	local function PopupResetSize()
 		PopupFrame:SetSize(600, 140)
-		titleBg:SetSize(600, 25)
-		closeBg:SetSize(600, 25)
+		titleBg:SetSize(600 - 2, 24) -- 1 px inside the window border
+		closeBg:SetSize(600 - 2, 24) -- 1 px inside the window border
 		bgTexture:SetSize(600, 115)
 	end
 	PopupFrame.PopupResetSize = PopupResetSize
@@ -8335,8 +7756,8 @@ function ProEnchantersCreatePopupFrame()
 		--print(tostring(h))
 		if h > 30 then
 			PopupFrame:SetSize(600, h + 115)
-			titleBg:SetSize(600, 25)
-			closeBg:SetSize(600, 25)
+			titleBg:SetSize(600 - 2, 24) -- 1 px inside the window border
+			closeBg:SetSize(600 - 2, 24) -- 1 px inside the window border
 			bgTexture:SetSize(600, h + 90)
 		else
 			PopupResetSize()
@@ -8780,8 +8201,27 @@ function ProEnchantersCreateTriggersFrame()
 	InvWordsEditBox:EnableMouse(true)
 	InvWordsEditBox:SetFontObject("GameFontHighlight")
 	InvWordsEditBox:SetText(SetInvEditBox())
-	InvWordsEditBox:SetScript("OnTextChanged", function()
+	-- Saves the invite words from the box (same rules as Enter: comma separated, an empty box turns invites off)
+	local function saveInvWords()
+		local newInvs = InvWordsEditBox:GetText()
+		if newInvs == "" then
+			newInvs = "whisper invites disabled - remove this sentence and add a word to re-enable"
+		end
+		ProEnchantersOptions.invwords = {}
+		for word in newInvs:gmatch("[^,]+") do
+			-- Trim spaces from the beginning and end of the item
+			word = word:match("^%s*(.-)%s*$")
+			if word ~= "" then
+				table.insert(ProEnchantersOptions.invwords, word)
+			end
+		end
+	end
+	InvWordsEditBox:SetScript("OnTextChanged", function(self, userInput)
 		scrollChild3:SetHeight(InvWordsEditBox:GetHeight())
+		-- every change typed by the player is saved right away, so a /reload before pressing Enter keeps it
+		if userInput then
+			saveInvWords()
+		end
 	end)
 	InvWordsEditBox:SetScript("OnEnterPressed", function()
 		local newInvs = InvWordsEditBox:GetText()
@@ -8950,10 +8390,10 @@ function ProEnchantersCreateTriggersFrame()
 	end)
 
 	-- Create a close button background
-	local closeBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = TriggersFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", TriggersFrame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", TriggersFrame, "BOTTOMLEFT", 1, 1)
 
 
 	-- Create a reset button at the bottom
@@ -9028,6 +8468,7 @@ function ProEnchantersCreateTriggersFrame()
 	TriggersFrame:SetScript("OnShow", function()
 		TriggerWordsEditBox:SetText(SetTriggerEditBox())
 		FilteredWordsEditBox:SetText(SetFilteredEditBox())
+		InvWordsEditBox:SetText(SetInvEditBox()) -- was missing: the box kept whatever was typed last (blank after clearing it)
 	end)
 
 	TriggersFrame:SetScript("OnHide", function()
@@ -9463,10 +8904,10 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	createWhisperTriggers()
 
 	-- Create a close button background
-	local closeBg = frame:CreateTexture(nil, "OVERLAY")
+	local closeBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
 
 
 	-- Create a reset button at the bottom
@@ -9747,10 +9188,10 @@ function ProEnchantersCreateImportFrame()
 
 
 	-- Create a close button background
-	local closeBg = frame:CreateTexture(nil, "OVERLAY")
+	local closeBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
 
 
 	local importButton = CreateFrame("Button", nil, frame)
@@ -9942,6 +9383,7 @@ function ProEnchantersCreateGoldFrame()
 	goldLogEditBox:SetScript("OnEscapePressed", function(Self)
 		Self:ClearFocus()
 	end)
+
 	ProEnchantersGoldFrame.goldLogEditBox = goldLogEditBox
 	-- ProEnchantersGoldFrame.goldLogEditBox:SetText(PEGoldSessionLogText())
 
@@ -9953,10 +9395,10 @@ function ProEnchantersCreateGoldFrame()
 
 
 	-- Create a close button background
-	local closeBg = frame:CreateTexture(nil, "OVERLAY")
+	local closeBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(500, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(500 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
 
 
 	local closeButton = CreateFrame("Button", nil, frame)
@@ -10040,6 +9482,128 @@ function ProEnchantersCreateGoldFrame()
 	end)
 
 	return frame
+end
+
+function ProEnchantersCreateGoldPerHourFrame()
+	local GoldPerHourFrame = CreateFrame("Frame", "ProEnchantersGoldPerHourFrame", UIParent, "BackdropTemplate")
+	GoldPerHourFrame:SetFrameStrata("TOOLTIP")
+	GoldPerHourFrame:SetSize(280, 88) -- 5 lines + room for the Reset button
+	GoldPerHourFrame:SetPoint("TOP", 0, -100)
+	GoldPerHourFrame:SetMovable(true)
+	GoldPerHourFrame:EnableMouse(true)
+	GoldPerHourFrame:RegisterForDrag("LeftButton")
+	GoldPerHourFrame:SetScript("OnDragStart", GoldPerHourFrame.StartMoving)
+	GoldPerHourFrame:SetScript("OnDragStop", function()
+		GoldPerHourFrame:StopMovingOrSizing()
+	end)
+
+	local backdrop = {
+		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
+		edgeSize = 1,                        -- Border thickness
+	}
+
+	-- Apply the backdrop to the WorkOrderFrame
+	GoldPerHourFrame:SetBackdrop(backdrop)
+	GoldPerHourFrame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+
+	GoldPerHourFrame:Hide()
+
+	-- Create a full background texture
+	local bgTexture = GoldPerHourFrame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
+	bgTexture:SetAllPoints(GoldPerHourFrame)
+
+		-- Create Edit Box
+	local editBox = CreateFrame("EditBox", "GoldPerHourEditBox", GoldPerHourFrame)
+	editBox:SetSize(300, 88)
+	editBox:SetPoint("TOPLEFT", GoldPerHourFrame, "TOPLEFT", 5, -5)
+	editBox:SetPoint("BOTTOMRIGHT", GoldPerHourFrame, "BOTTOMRIGHT", -5, 5)
+	editBox:SetAutoFocus(false)
+	editBox:SetMultiLine(true)
+	editBox:EnableMouse(false)
+	editBox:EnableKeyboard(false)
+	editBox:SetFontObject("GameFontHighlight")
+	editBox:SetText("")
+	GoldPerHourFrame.goldLogEditBox = editBox
+
+	-- Size the window to the text: as wide as the widest line, as tall as the lines.
+	-- Runs every time the text changes, so it always fits exactly.
+	local PADDING = 5        -- same gap as the edit box anchors above
+	local CARET_SLACK = 6    -- an edit box wraps a line that exactly fills it, keep a little room
+	local RESET_ROOM = 48    -- the Reset button sits over the right end of the last line
+	local measure = GoldPerHourFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	measure:SetPoint("TOPLEFT", UIParent, "BOTTOMRIGHT", 100, -100) -- off screen, unconstrained width
+	measure:SetAlpha(0)
+	local function FitToText()
+		local text = editBox:GetText() or ""
+		if text == "" then return end
+		local widest, lastWidth, lines = 0, 0, 0
+		for line in (text .. "\n"):gmatch("(.-)\n") do
+			lines = lines + 1
+			measure:SetText(line ~= "" and line or " ")
+			lastWidth = measure:GetStringWidth() or 0
+			widest = math.max(widest, lastWidth)
+		end
+		measure:SetText("X")
+		local lineHeight = measure:GetStringHeight() or 12
+		local width = math.max(widest, lastWidth + RESET_ROOM)
+		width = math.ceil(width + PADDING * 2 + CARET_SLACK)
+		local height = math.ceil(lines * lineHeight + PADDING * 2 + 2)
+		if math.abs(width - GoldPerHourFrame:GetWidth()) >= 1 or math.abs(height - GoldPerHourFrame:GetHeight()) >= 1 then
+			GoldPerHourFrame:SetSize(width, height)
+		end
+	end
+	GoldPerHourFrame.FitToText = FitToText
+	-- every SetText (the 1 second refresh, a tip, /pegph, a reset) resizes straight away
+	editBox:SetScript("OnTextChanged", function() FitToText() end)
+
+	-- Reset button (bottom right). Its own session: the Gold Log reset does not touch it and it never
+	-- resets by itself. First click asks, a second click within 3 seconds resets.
+	local resetButton = CreateFrame("Button", nil, GoldPerHourFrame)
+	resetButton:SetSize(40, 18)
+	resetButton:SetPoint("BOTTOMRIGHT", GoldPerHourFrame, "BOTTOMRIGHT", -3, 3)
+	resetButton:SetText("Reset")
+	local resetButtonText = resetButton:GetFontString()
+	resetButtonText:SetFont(peFontString, FontSize, "")
+	resetButtonText:SetJustifyH("RIGHT")
+	resetButton:SetNormalFontObject("GameFontHighlight")
+	resetButton:SetHighlightFontObject("GameFontNormal")
+	local confirmUntil = 0
+	resetButton:SetScript("OnClick", function(self)
+		if GetTime() <= confirmUntil then
+			confirmUntil = 0
+			PEResetGoldTracking()
+			PEUpdateGoldPerHourFrame()
+			self:SetText("Reset")
+			print(YELLOWGREEN .. "Gold per hour session reset." .. ColorClose)
+		else
+			confirmUntil = GetTime() + 3
+			self:SetText(RED .. "Confirm" .. ColorClose)
+			C_Timer.After(3, function()
+				if GetTime() > confirmUntil then
+					self:SetText("Reset")
+				end
+			end)
+		end
+	end)
+
+	-- Refresh once a second, only while the frame is up (a hidden frame gets no OnUpdate).
+	local elapsedSinceUpdate = 0
+	GoldPerHourFrame:SetScript("OnShow", function()
+		elapsedSinceUpdate = 0
+		PEUpdateGoldPerHourFrame()
+	end)
+	GoldPerHourFrame:SetScript("OnUpdate", function(self, elapsed)
+		elapsedSinceUpdate = elapsedSinceUpdate + elapsed
+		if elapsedSinceUpdate >= 1 then
+			elapsedSinceUpdate = 0
+			PEUpdateGoldPerHourFrame()
+		end
+	end)
+	
+	GoldPerHourFrame.goldLogEditBox = editBox
+
+	return GoldPerHourFrame
 end
 
 function ProEnchantersCreateMsgLogContextFrame()
@@ -10384,10 +9948,10 @@ function ProEnchantersCreateMsgLogFrame()
 	--PEUpdateMsgLog()
 
 	-- Create a close button background
-	local closeBg = MsgLogFrame:CreateTexture(nil, "OVERLAY")
+	local closeBg = MsgLogFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(450, 25)                           -- Adjust size as needed
-	closeBg:SetPoint("BOTTOMLEFT", MsgLogFrame, "BOTTOMLEFT", 0, 0)
+	closeBg:SetSize(450 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetPoint("BOTTOMLEFT", MsgLogFrame, "BOTTOMLEFT", 1, 1)
 
 	local closeButton = CreateFrame("Button", nil, MsgLogFrame)
 	closeButton:SetSize(50, 25)                                   -- Adjust size as needed
@@ -10550,7 +10114,7 @@ function CreateCusWorkOrder(customerName, bypass)
 					table.insert(ProEnchantersTables["DebugResult"], line)
 				end
 				if frameInfo.ExistingWOWarning == nil then
-					print(YELLOW .. "A work order for " .. customerName .. " is already open." .. ColorClose)
+					--print(YELLOW .. "A work order for " .. customerName .. " is already open." .. ColorClose)
 					frameInfo.ExistingWOWarning = true
 				end
 				if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
@@ -10595,10 +10159,10 @@ function CreateCusWorkOrder(customerName, bypass)
 	customerBg:SetSize(410, 160)
 	customerBg:SetPoint("TOP", frame, "TOP", 0, 0)
 
-	local customerTextBg = frame:CreateTexture(nil, "OVERLAY")
+	local customerTextBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	customerTextBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	customerTextBg:SetSize(410, 20)                        -- Adjust size as needed
-	customerTextBg:SetPoint("TOP", frame, "TOP", 0, 0)
+	customerTextBg:SetSize(410 - 2, 19)                        -- Adjust size as needed
+	customerTextBg:SetPoint("TOP", frame, "TOP", 0, -1)
 
 	local customerTitleButton = CreateFrame("Button", nil, frame)
 	customerTitleButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, 0)
@@ -10626,10 +10190,14 @@ function CreateCusWorkOrder(customerName, bypass)
 			GameTooltip:Hide()
 		end
 	end)
-	customerTitleButton:SetScript("OnClick", function()
-		customerName = string.lower(customerName)
-		customerName = CapFirstLetter(customerName)
-		ProEnchantersCustomerNameEditBox:SetText(customerName)
+
+	customerTitleButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	customerTitleButton:SetScript("OnClick", function(self, button) --bookmark
+		if button == "RightButton" then
+			PECreateCustomerShoppingList(customerName)
+		elseif button == "LeftButton" then
+			ProEnchantersCustomerNameEditBox:SetText(CapFirstLetter(string.lower(customerName)))
+		end
 	end)
 
 	-- All Mats Msg Button
@@ -10688,6 +10256,11 @@ function CreateCusWorkOrder(customerName, bypass)
 		local lowercusName = string.lower(cusName)
 		if IsShiftKeyDown() then -- Link All Enchants Requested to player via party or whisper
 			local allEnchReq = GetAllReqEnchNoLink(customerName)
+			-- One item per line (setting): each requested enchant on its own chat line
+			if ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+				PESendAnnounceList(cusName, "All Enchants Req:", allEnchReq)
+				return
+			end
 			if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
 				for i, enchsString in ipairs(allEnchReq) do
 					if i == 1 then
@@ -10758,6 +10331,22 @@ function CreateCusWorkOrder(customerName, bypass)
 		else -- Link All Mats Requested to player via party or whisper
 			local allmatsReq = GetAllReqMats(customerName)
 			if allmatsReq == "" then
+				return
+			end
+			-- One item per line (setting): the requested enchants, then each mat on its own chat line
+			if ProEnchantersOptions["OneItemPerLine"] == true and (PESendAnnounceSections or PESendAnnounceList) then
+				if #allmatsReq == 0 then
+					return
+				end
+				if PESendAnnounceSections then
+					local allEnchReq = GetAllReqEnchNoLink and GetAllReqEnchNoLink(customerName) or {}
+					PESendAnnounceSections(cusName, {
+						{ header = "All Enchants Req:", items = allEnchReq },
+						{ header = "All Mats Needed:", items = allmatsReq },
+					})
+				else
+					PESendAnnounceList(cusName, "All Mats Needed:", allmatsReq)
+				end
 				return
 			end
 			if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
@@ -11157,6 +10746,7 @@ function CreateCusWorkOrder(customerName, bypass)
 		local customerNameLower = string.lower(customerName)
 		table.insert(ProEnchantersTradeHistory[customerNameLower], tradeLine)
 		ProEnchantersWorkOrderFrames[frameID].Completed = true
+		PERemoveCustomerShoppingList(customerName)
 		PEPlayerInvited[customerName] = nil
 		PEClearPlayerMsgLogs(customerNameLower)
 		PEUpdateMsgLog("clearedworkorder")
@@ -11211,7 +10801,9 @@ function ShowOpenWorkOrders()
 	for i, t in ipairs(ProEnchantersWorkOrderFrames) do
 		if t.Completed == false then
 			t.Completed = true
+			PERemoveCustomerShoppingList(t.Frame.customerName)
 			AddTradeLine(t.Frame.customerName, "--Work order closed on session end--")
+			AddTradeLine(t.Frame.customerName, "--Work order# " .. (t.Frame.frameID or i) .. " closed on session end--")
 			--local cusName = t.Frame.customerName  -- Use the correct case and remove :Show()
 			--local bypass = true
 			--CreateCusWorkOrder(cusName, bypass)
@@ -11522,14 +11114,14 @@ function ProEnchantersTradeWindowCreateFrame()
 	-- Store the trade history EditBox in the frame
 	frame.tradewindowEditBox = tradewindowEditBox
 
-	-- Create All Buttons
+		-- Create All Buttons
+	-- ONE button per enchant (frame.tradeButtons[key]). The same button is the "ready" button and the
+	-- "missing mats" button: ProEnchantersUpdateTradeWindowButtons works out which one it is, stores it
+	-- through button.setState(ready, reason) and positions it (see PETradeWindowLayout in the Helper file).
 	local enchyOffset = 0
 	local convertyOffset = -10
 	local enchxOffset = 15
 	local frame = _G["ProEnchantersTradeWindowFrame"]
-	local slotType = SlotTypeInput
-	local enchantType = ""
-	local enchantName = ""
 
 	if not frame.buttons then
 		frame.buttons = {}
@@ -11540,15 +11132,17 @@ function ProEnchantersTradeWindowCreateFrame()
 		frame.namedButtons = {}
 	end
 
+	frame.tradeButtons = {}
+
 	local function alphanumericSort(a, b)
 		-- Extract number from the string
 		local numA = tonumber(a:match("%d+"))
 		local numB = tonumber(b:match("%d+"))
 
 		if numA and numB then -- If both strings have numbers, then compare numerically
-			return numA < numB -- Reverse numerical order
+			return numA < numB
 		else
-			return a < b -- Reverse lexicographical order
+			return a < b
 		end
 	end
 
@@ -11559,10 +11153,9 @@ function ProEnchantersTradeWindowCreateFrame()
 	end
 	table.sort(keys, alphanumericSort) -- Sorts the keys in natural alphanumeric order
 
-	-- Customer Requested Buttons
 	for _, key in ipairs(keys) do
-		enchantName = CombinedEnchants[key].name
-		local enchantTitleText1 = enchantName:gsub(" %- ", "\n") -- Corrected from 'value' to 'enchantName'
+		local enchantName = CombinedEnchants[key].name
+		local enchantTitleText1 = enchantName:gsub(" %- ", "\n")
 		local enchantStats1 = CombinedEnchants[key].stats
 		local enchantStats2 = string.gsub(enchantStats1, "%(", "")
 		local enchantStats3 = string.gsub(enchantStats2, "%)", "")
@@ -11571,18 +11164,15 @@ function ProEnchantersTradeWindowCreateFrame()
 		local enchValue = ProEnchantersTables.Locales[key]
 		local enchSpellID = CombinedEnchants[key].spell_id
 
-
 		-- Create button background
 		local enchantButtonBg = frame:CreateTexture(nil, "OVERLAY")
-		local buttonNameBg = key .. "cusbuttonactivebg"
 		enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorOpaque))
 		enchantButtonBg:SetSize(145, 45)
 		enchantButtonBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
 		enchantButtonBg:Hide()
 
 		-- Create a button
-		local buttonName = key .. "cusbuttonactive"
-		local enchantButton = CreateFrame("Button", buttonName, frame)
+		local enchantButton = CreateFrame("Button", nil, frame)
 		enchantButton:SetSize(145, 45)
 		enchantButton:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
 		enchantButton:SetText(enchantTitleText)
@@ -11592,273 +11182,148 @@ function ProEnchantersTradeWindowCreateFrame()
 		enchantButton:SetHighlightFontObject("GameFontNormal")
 		enchantButton:SetMouseClickEnabled(true)
 		enchantButton:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
-		enchantButton:SetScript("OnEnter", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = "enchantButton2"
-				tempEnchValue = enchValue
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				tooltipFormat(enchValue)
-			end
-		end)
 
-		enchantButton:SetScript("OnLeave", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = ""
-				tempEnchValue = ""
-				GameTooltip:Hide()
-			end
-		end)
-
-		enchantButton:SetScript("OnClick", function(self)
-			C_TradeSkillUI.CraftEnchant(enchSpellID, 1, nil, nil)
-			TradeRecipientItem7ItemButton:Click()
-			--[[C_Timer.After(0, function() -- Possible 1 click enchant again, may not even need timer
-				TradeRecipientItem7ItemButton:Click()
-			end)]]--
-		end)
-
-		enchantButton:Hide()
-
-		-- Increase yOffset for the next button
-		enchyOffset = enchyOffset - 50
-
-		frame.namedButtons[buttonName] = enchantButton
-		frame.namedButtons[buttonNameBg] = enchantButtonBg
-		--table.insert(frame.buttons, enchantButton)
-		--table.insert(frame.buttonBgs, enchantButtonBg)
-	end
-
-	-- Load rest of Relevant Enchant Buttons that are Not Available
-	for _, key in ipairs(keys) do
-		local enchValue = ProEnchantersTables.Locales[key]
-		enchantName = CombinedEnchants[key].name
-
-		local enchantTitleText1 = enchantName:gsub(" %- ", "\n") -- Corrected from 'value' to 'enchantName'
-		local enchantStats1 = CombinedEnchants[key].stats
-		local enchantStats2 = string.gsub(enchantStats1, "%(", "")
-		local enchantStats3 = string.gsub(enchantStats2, "%)", "")
-		local enchantStats = string.gsub(enchantStats3, "%+", "")
-		local enchantTitleText = enchantTitleText1 .. "\n" .. enchantStats
-
-		-- Create button background
-		local enchantButtonBg = frame:CreateTexture(nil, "BACKGROUND")
-		local buttonNameBg1 = key .. "cusbuttondisabledbg1"
-		enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorInactiveOpaque))
-		enchantButtonBg:SetSize(145, 45)
-		enchantButtonBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButtonBg:Hide()
-
-		-- Create a button
-		local buttonName = key .. "cusbuttondisabled"
-		local enchantButton = CreateFrame("Button", buttonName, frame)
-		enchantButton:SetSize(145, 45)
-		enchantButton:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButton:SetText(enchantTitleText)
-		local enchantButtonText = enchantButton:GetFontString()
-		enchantButtonText:SetFont(peFontString, FontSize, "")
-		enchantButton:SetNormalFontObject("GameFontHighlight")
-		enchantButton:SetHighlightFontObject("GameFontNormal")
-		enchantButton:SetScript("OnEnter", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = "enchantButton3"
-				tempEnchValue = enchValue
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				tooltipFormat(enchValue)
-			end
-		end)
-
-		enchantButton:SetScript("OnLeave", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = ""
-				tempEnchValue = ""
-				GameTooltip:Hide()
-			end
-		end)
-		enchantButton:SetScript("OnClick", function()
-			local customerName = string.lower(PEGetUnitName("NPC"))
-			LinkMissingMats(key, customerName)
-		end)
-		enchantButton:Hide()
-
-		-- Create a Announce icon
-		local enchantMatsMissingDisplay = frame:CreateTexture(nil, "OVERLAY")
-		--enchantMatsMissingDisplay:SetColorTexture(unpack(EnchantsButtonColorOpaque))  -- Set RGBA values for your preferred color and alpha
+		-- Announce icon, only shown while the customer is missing mats
+		local enchantMatsMissingDisplay = frame:CreateTexture(nil, "OVERLAY", nil, 7)
 		enchantMatsMissingDisplay:SetTexture("Interface\\COMMON\\VOICECHAT-SPEAKER.BLP")
-		enchantMatsMissingDisplay:SetSize(16, 16) -- Adjust size as needed
-		enchantMatsMissingDisplay:SetPoint("TOPRIGHT", enchantButton, "TOPRIGHT", 10, 5)
-		enchantMatsMissingDisplay:Hide()
-		local buttonNameBg2 = key .. "cusbuttondisabledbg2"
-
-		-- Increase yOffset for the next button
-		enchyOffset = enchyOffset - 50
-
-		frame.namedButtons[buttonName] = enchantButton
-		frame.namedButtons[buttonNameBg1] = enchantButtonBg
-		frame.namedButtons[buttonNameBg2] = enchantMatsMissingDisplay
-	end
-
-
-	-- Add a Spacer
-	local otherEnchantsBg = frame:CreateTexture(nil, "OVERLAY")
-	otherEnchantsBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	otherEnchantsBg:SetSize(140, 20)
-	otherEnchantsBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-
-	local otherEnchants = CreateFrame("Button", nil, frame)
-	otherEnchants:SetSize(140, 20)
-	otherEnchants:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-	otherEnchants:SetText("Refresh Buttons")
-	local otherEnchantsText = otherEnchants:GetFontString()
-	otherEnchantsText:SetFont(peFontString, FontSize, "")
-	otherEnchants:SetNormalFontObject("GameFontHighlight")
-	otherEnchants:SetHighlightFontObject("GameFontNormal")
-
-	frame.otherEnchantsBg = otherEnchantsBg
-	frame.otherEnchants = otherEnchants
-
-	--table.insert(frame.buttons, otherEnchantsBg)
-	--table.insert(frame.buttonBgs, otherEnchants)
-	enchyOffset = enchyOffset - 25
-
-	-- Load rest of Relevant Enchant Buttons that are Available
-	for _, key in ipairs(keys) do
-		enchantName = CombinedEnchants[key].name
-		local enchantTitleText1 = enchantName:gsub(" %- ", "\n") -- Corrected from 'value' to 'enchantName'
-		local enchantStats1 = CombinedEnchants[key].stats
-		local enchantStats2 = string.gsub(enchantStats1, "%(", "")
-		local enchantStats3 = string.gsub(enchantStats2, "%)", "")
-		local enchantStats = string.gsub(enchantStats3, "%+", "")
-		local enchantTitleText = enchantTitleText1 .. "\n" .. enchantStats
-		local enchValue = ProEnchantersTables.Locales[key]
-		local enchSpellID = CombinedEnchants[key].spell_id
-
-
-		-- Create button background
-		local enchantButtonBg = frame:CreateTexture(nil, "OVERLAY")
-		local buttonNameBg = key .. "buttonactivebg"
-		enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorOpaque))
-		enchantButtonBg:SetSize(145, 45)
-		enchantButtonBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButtonBg:Hide()
-
-		-- Create a button
-		local buttonName = key .. "buttonactive"
-		local enchantButton = CreateFrame("Button", buttonName, frame)
-		enchantButton:SetSize(145, 45)
-		enchantButton:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButton:SetText(enchantTitleText)
-		local enchantButtonText = enchantButton:GetFontString()
-		enchantButtonText:SetFont(peFontString, FontSize, "")
-		enchantButton:SetNormalFontObject("GameFontHighlight")
-		enchantButton:SetHighlightFontObject("GameFontNormal")
-		enchantButton:SetMouseClickEnabled(true)
-		enchantButton:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
-		enchantButton:SetScript("OnEnter", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = "enchantButton4"
-				tempEnchValue = enchValue
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				tooltipFormat(enchValue)
-			end
-		end)
-
-		enchantButton:SetScript("OnLeave", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = ""
-				tempEnchValue = ""
-				GameTooltip:Hide()
-			end
-		end)
-
-		enchantButton:SetScript("OnClick", function(self)
-			C_TradeSkillUI.CraftEnchant(enchSpellID, 1, nil, nil)
-			TradeRecipientItem7ItemButton:Click()
-			--[[C_Timer.After(0, function() -- Possible 1 click enchant again, may not even need timer
-				TradeRecipientItem7ItemButton:Click()
-			end)]]--
-		end)
-
-		enchantButton:Hide()
-
-
-		-- Increase yOffset for the next button
-		enchyOffset = enchyOffset - 50
-
-		frame.namedButtons[buttonName] = enchantButton
-		frame.namedButtons[buttonNameBg] = enchantButtonBg
-		--table.insert(frame.buttons, enchantButton)
-		--table.insert(frame.buttonBgs, enchantButtonBg)
-	end
-
-	-- Load rest of Relevant Enchant Buttons that are Not Available
-	for _, key in ipairs(keys) do
-		enchantName = CombinedEnchants[key].name
-		local enchValue = ProEnchantersTables.Locales[key]
-
-		local enchantTitleText1 = enchantName:gsub(" %- ", "\n") -- Corrected from 'value' to 'enchantName'
-		local enchantStats1 = CombinedEnchants[key].stats
-		local enchantStats2 = string.gsub(enchantStats1, "%(", "")
-		local enchantStats3 = string.gsub(enchantStats2, "%)", "")
-		local enchantStats = string.gsub(enchantStats3, "%+", "")
-		local enchantTitleText = enchantTitleText1 .. "\n" .. enchantStats
-
-
-		-- Create button background
-		local enchantButtonBg = frame:CreateTexture(nil, "BACKGROUND")
-		local buttonNameBg1 = key .. "buttondisabledbg1"
-		enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorInactiveOpaque))
-		enchantButtonBg:SetSize(145, 45)
-		enchantButtonBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButtonBg:Hide()
-
-		-- Create a button
-		local buttonName = key .. "buttondisabled"
-		local enchantButton = CreateFrame("Button", buttonName, frame)
-		enchantButton:SetSize(145, 45)
-		enchantButton:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-		enchantButton:SetText(enchantTitleText)
-		local enchantButtonText = enchantButton:GetFontString()
-		enchantButtonText:SetFont(peFontString, FontSize, "")
-		enchantButton:SetNormalFontObject("GameFontHighlight")
-		enchantButton:SetHighlightFontObject("GameFontNormal")
-		enchantButton:SetScript("OnEnter", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = "enchantButton5"
-				tempEnchValue = enchValue
-				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				tooltipFormat(enchValue)
-			end
-		end)
-
-		enchantButton:SetScript("OnLeave", function(self)
-			if ProEnchantersOptions["EnableTooltips"] == true then
-				mouseFocus = ""
-				tempEnchValue = ""
-				GameTooltip:Hide()
-			end
-		end)
-		enchantButton:SetScript("OnClick", function()
-			local customerName = string.lower(PEGetUnitName("NPC"))
-			LinkMissingMats(key, customerName)
-		end)
-		enchantButton:Hide()
-
-		-- Create a Announce icon
-		local enchantMatsMissingDisplay = frame:CreateTexture(nil, "OVERLAY")
-		--enchantMatsMissingDisplay:SetColorTexture(unpack(EnchantsButtonColorOpaque))  -- Set RGBA values for your preferred color and alpha
-		enchantMatsMissingDisplay:SetTexture("Interface\\COMMON\\VOICECHAT-SPEAKER.BLP")
-		enchantMatsMissingDisplay:SetSize(16, 16) -- Adjust size as needed
-		enchantMatsMissingDisplay:SetPoint("TOPRIGHT", enchantButton, "TOPRIGHT", 10, 5)
-		local buttonNameBg2 = key .. "buttondisabledbg2"
+		enchantMatsMissingDisplay:SetSize(16, 16)
+		enchantMatsMissingDisplay:SetPoint("TOPRIGHT", enchantButton, "TOPRIGHT", 4, 0)
 		enchantMatsMissingDisplay:Hide()
 
-		-- Increase yOffset for the next button
-		enchyOffset = enchyOffset - 50
+		-- What the search box looks through: the same text the main window filter uses
+		-- (lower case name followed by the stats without brackets)
+		enchantButton.searchText = string.lower(enchantName .. enchantStats3)
+		enchantButton.ready = false
+		enchantButton.reason = "customer"
 
-		frame.namedButtons[buttonName] = enchantButton
-		frame.namedButtons[buttonNameBg1] = enchantButtonBg
-		frame.namedButtons[buttonNameBg2] = enchantMatsMissingDisplay
+		-- ready = true: enchant button. ready = false: "missing mats" button, with reason
+		-- "customer" (the customer has not given enough mats) or "bags" (the enchanter has no set in the bags)
+		function enchantButton.setState(ready, reason)
+			enchantButton.ready = ready and true or false
+			enchantButton.reason = reason
+			if ready then
+				enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorOpaque))
+			else
+				enchantButtonBg:SetColorTexture(unpack(EnchantsButtonColorInactiveOpaque))
+			end
+			enchantMatsMissingDisplay:SetShown(not ready and reason ~= "bags")
+		end
+
+		enchantButton:SetScript("OnEnter", function(self)
+			if ProEnchantersOptions["EnableTooltips"] == true then
+				if self.ready then
+					mouseFocus = "enchantButton2"
+				elseif self.reason == "bags" then
+					mouseFocus = "enchantButton6"
+				else
+					mouseFocus = "enchantButton3"
+				end
+				tempEnchValue = enchValue
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				tooltipFormat(enchValue)
+			end
+		end)
+
+		enchantButton:SetScript("OnLeave", function(self)
+			if ProEnchantersOptions["EnableTooltips"] == true then
+				mouseFocus = ""
+				tempEnchValue = ""
+				GameTooltip:Hide()
+			end
+		end)
+
+		enchantButton:SetScript("OnClick", function(self, mouseButton, down)
+			if self.ready then
+				C_TradeSkillUI.CraftEnchant(enchSpellID, 1, nil, nil)
+				TradeRecipientItem7ItemButton:Click()
+			elseif not down then
+				if self.reason == "bags" then
+					print("|cFF800080ProEnchanters|r: You need a set of mats for " .. tostring(enchValue) ..
+						" in your bags to enchant during this trade: " .. PETradeBagMissingText(key))
+				else
+					local customerName = string.lower(PEGetUnitName("NPC"))
+					LinkMissingMats(key, customerName)
+				end
+			end
+		end)
+
+		enchantButton:Hide()
+
+		frame.tradeButtons[key] = {
+			button = enchantButton,
+			bg = enchantButtonBg,
+			icon = enchantMatsMissingDisplay,
+		}
+		-- Registered by name too, so RemoveTradeWindowInfo hides them with everything else
+		frame.namedButtons[key .. "tradebutton"] = enchantButton
+		frame.namedButtons[key .. "tradebuttonbg"] = enchantButtonBg
+		frame.namedButtons[key .. "tradebuttonicon"] = enchantMatsMissingDisplay
 	end
+
+	-- Search box: sits between the customer's requested enchants (below) and all other enchants (above).
+	-- Type something like "agi" and the buttons above it are re-sorted to the ones whose name or stats contain it.
+	local searchBg = frame:CreateTexture(nil, "OVERLAY")
+	searchBg:SetColorTexture(unpack(TopBarColorOpaque))
+	searchBg:SetSize(140, 20)
+	searchBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
+	searchBg:Hide()
+
+	local searchBox = CreateFrame("EditBox", nil, frame)
+	searchBox:SetSize(132, 18)
+	searchBox:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset + 1)
+	searchBox:SetAutoFocus(false)
+	searchBox:SetMaxLetters(30)
+	searchBox:SetFontObject("GameFontHighlight")
+	searchBox:SetFont(peFontString, FontSize, "")
+	searchBox:EnableMouse(true)
+	searchBox:EnableKeyboard(true)
+	searchBox:SetTextInsets(4, 4, 0, 0)
+	searchBox:Hide()
+
+	local searchHint = searchBox:CreateFontString(nil, "OVERLAY")
+	searchHint:SetFont(peFontString, FontSize, "")
+	searchHint:SetPoint("LEFT", searchBox, "LEFT", 4, 0)
+	searchHint:SetTextColor(0.5, 0.5, 0.5, 1)
+	searchHint:SetText("Search enchants...")
+
+	local function updateSearchHint()
+		searchHint:SetShown(searchBox:GetText() == "" and not searchBox:HasFocus())
+	end
+	searchBox:SetScript("OnTextChanged", function(self)
+		updateSearchHint()
+		PETradeWindowLayout()
+	end)
+	searchBox:SetScript("OnEditFocusGained", updateSearchHint)
+	searchBox:SetScript("OnEditFocusLost", updateSearchHint)
+	searchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	searchBox:SetScript("OnEscapePressed", function(self)
+		self:SetText("")
+		self:ClearFocus()
+	end)
+	searchBox:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("|cFFFFFFFFType part of an enchant name or stat, like agi|r")
+			GameTooltip:Show()
+		end
+	end)
+	searchBox:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			GameTooltip:Hide()
+		end
+	end)
+	frame.searchBg = searchBg
+	frame.searchBox = searchBox
+
+	-- A new trade window starts without the last search
+	frame:HookScript("OnHide", function()
+		searchBox:SetText("")
+	end)
+
+	-- Starting offset for the convert buttons below
+	enchyOffset = 0
 
 	for i, name in ipairs(PEConvertablesName) do
 		-- Create button background
@@ -11961,16 +11426,8 @@ end
 function ProEnchantersLoadTradeWindowFrame(PEtradeWho)
 	RemoveTradeWindowInfo()
 	local PEtradeWho = string.lower(PEtradeWho)
-	local enchyOffset = 0
-	local enchxOffset = 15
 	local frame = _G["ProEnchantersTradeWindowFrame"]
-	local ScrollFrame = _G["ProEnchantersTradeWindowFrameScrollFrame"]
-	local scrollChild = ScrollFrame:GetScrollChild()
 	local customerName = PEtradeWho or ""
-	local line = ""
-	local buttoncount = 0
-
-
 	frame.customerTitleButton:SetText(PEtradeWho)
 	frame.customerTitleButton:SetScript("OnClick", function()
 		local customerName = PEtradeWho
@@ -11978,14 +11435,12 @@ function ProEnchantersLoadTradeWindowFrame(PEtradeWho)
 		if not ProEnchantersTradeHistory[customerName] then
 			ProEnchantersTradeHistory[customerName] = {}
 			if ProEnchantersOptions["DebugLevel"] == 50 then
-				-- line to add to table
 				local debugline = "LoadTradeWindowFrame (no trade history)"
 				if customerName then
 					debugline = debugline .. " CreateCusWorkOrder for : " .. customerName
 				else
 					debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
 				end
-				-- Add to table
 				table.insert(ProEnchantersTables["DebugResult"], debugline)
 			end
 			CreateCusWorkOrder(customerName)
@@ -11993,336 +11448,48 @@ function ProEnchantersLoadTradeWindowFrame(PEtradeWho)
 				ProEnchantersLoadTradeWindowFrame(customerName)
 			end
 		end
-		local tItemName = GetTradeTargetItemInfo(7)
-
-		if tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("tItemName returns: " .. tItemName)
-			end
-			ProEnchantersUpdateTradeWindowButtons(customerName)
-		elseif not tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("no item name found")
-			end
-			ProEnchantersLoadTradeWindowFrame(customerName)
-		end
-		--ProEnchantersUpdateTradeWindowButtons(customerName)
-		ProEnchantersUpdateTradeWindowText(customerName)
+		-- Both paths now run the same refresh; it looks at trade slot 7 itself
+		ProEnchantersUpdateTradeWindowButtons(customerName)
 		customerName = CapFirstLetter(customerName)
 		ProEnchantersCustomerNameEditBox:SetText(customerName)
 	end)
-
 	frame.announceMissingButton:SetScript("OnClick", function()
 		local customerName = PEtradeWho
 		customerName = string.lower(customerName)
-		local tItemName = GetTradeTargetItemInfo(7)
-
-		if tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("tItemName returns: " .. tItemName)
-			end
-			ProEnchantersUpdateTradeWindowButtons(customerName)
-		elseif not tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("no item name found")
-			end
-			ProEnchantersLoadTradeWindowFrame(customerName)
-		end
-		--ProEnchantersUpdateTradeWindowButtons(customerName)
-		ProEnchantersUpdateTradeWindowText(customerName)
+		ProEnchantersUpdateTradeWindowButtons(customerName)
 		LinkAllMissingMats(customerName)
 	end)
-
 	frame.useAllMatsCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["UseAllMats"] = self:GetChecked()
 		useAllMats = ProEnchantersOptions["UseAllMats"]
-		ProEnchantersUpdateTradeWindowText(customerName)
-		if ProEnchantersOptions["DebugLevel"] == 66 then
-			print("Loading trade window buttons - slot specific")
-		end
-		local tItemName = GetTradeTargetItemInfo(7)
-
-		if tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("tItemName returns: " .. tItemName)
-			end
-			ProEnchantersUpdateTradeWindowButtons(customerName)
-		elseif not tItemName then
-			if ProEnchantersOptions["DebugLevel"] == 66 then
-				print("no item name found")
-			end
-			ProEnchantersLoadTradeWindowFrame(customerName)
-		end
+		ProEnchantersUpdateTradeWindowButtons(customerName)
 	end)
 
-	ProEnchantersUpdateTradeWindowText(customerName)
-
-	if customerName then
-		for _, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-			if not frameInfo.Completed and frameInfo.Frame.customerName == customerName then
-
-				if ProEnchantersOptions["DebugLevel"] == 66 then
-                    print("updating non-slot specific trade buttons for " .. customerName)
-                end
-
-				local function alphanumericSort(a, b)
-					-- Extract number from the string
-					local numA = tonumber(a:match("%d+"))
-					local numB = tonumber(b:match("%d+"))
-
-					if numA and numB then -- If both strings have numbers, then compare numerically
-						return numA < numB
-					else
-						return a < b -- If one or both strings don't have numbers, sort lexicographically
-					end
-				end
-
-				-- Get and sort the keys
-				local keys = {}
-				for k in pairs(EnchantsName) do
-					table.insert(keys, k)
-				end
-				table.sort(keys, alphanumericSort) -- Sorts the keys in natural alphanumeric order
-
-				--[[for _, enchantID in ipairs(frameInfo.Enchants) do
-					local enchantName = CombinedEnchants[enchantID].name
-					local key = enchantID
-					local enchantStats1 = CombinedEnchants[enchantID].stats
-					local enchantStats2 = string.gsub(enchantStats1, "%(", "")
-					local enchantStats3 = string.gsub(enchantStats2, "%)", "")
-					local enchantStats = string.gsub(enchantStats3, "%+", "")
-					local enchantTitleText1 = enchantName:gsub(" %- ", "\n") -- Corrected from 'value' to 'enchantName'
-
-
-
-					-- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
-					local matsDiff = {}
-					local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, enchantID)
-					if matsMissingCheck ~= true then
-						if ProEnchantersCharOptions.filters[key] == true then
-							if buttoncount >= 10 then
-								break
-							end
-
-							local buttonName = key .. "cusbuttonactive"
-							local buttonNameBg = key .. "cusbuttonactivebg"
-							if matsMissingCheck ~= true then
-								if frame.namedButtons[buttonName] then
-									if not frame.namedButtons[buttonName]:IsVisible() then
-										frame.namedButtons[buttonName]:Show()
-										frame.namedButtons[buttonNameBg]:Show()
-										frame.namedButtons[buttonName]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-											enchyOffset)
-										frame.namedButtons[buttonNameBg]:SetPoint("BOTTOM", frame, "BOTTOM", -
-											enchxOffset, enchyOffset)
-										-- Additional logic here
-										enchyOffset = enchyOffset + 50
-										buttoncount = buttoncount + 1
-									end
-								else
-									print("button not found")
-								end
-							elseif matsMissingCheck == true then
-								if frame.namedButtons[buttonName] then
-									frame.namedButtons[buttonName]:Hide()
-									frame.namedButtons[buttonNameBg]:Hide()
-								end
-							end
-						end
-						--enchyOffset = enchyOffset + 50
-					end
-				end]]
-
-				for _, enchantID in ipairs(frameInfo.Enchants) do
-					local enchantName = CombinedEnchants[enchantID].name
-					local key = enchantID
-					local enchantStats1 = CombinedEnchants[enchantID].stats
-					local enchantStats2 = string.gsub(enchantStats1, "%(", "")
-					local enchantStats3 = string.gsub(enchantStats2, "%)", "")
-					local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, enchantID)
-
-					-- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
-					if matsMissingCheck == true then
-						if ProEnchantersCharOptions.filters[key] == true then
-							if buttoncount >= 10 then
-								break
-							end
-
-							local buttonName = key .. "cusbuttondisabled"
-							local buttonNameBg1 = key .. "cusbuttondisabledbg1"
-							local buttonNameBg2 = key .. "cusbuttondisabledbg2"
-							if matsMissingCheck ~= true then
-								if frame.namedButtons[buttonName] then
-									frame.namedButtons[buttonName]:Hide()
-									frame.namedButtons[buttonNameBg1]:Hide()
-									frame.namedButtons[buttonNameBg2]:Hide()
-								end
-							elseif matsMissingCheck == true then
-								if frame.namedButtons[buttonName] then
-									if not frame.namedButtons[buttonName]:IsVisible() then
-										frame.namedButtons[buttonName]:Show()
-										frame.namedButtons[buttonNameBg1]:Show()
-										frame.namedButtons[buttonNameBg2]:Show()
-										frame.namedButtons[buttonName]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-											enchyOffset)
-										frame.namedButtons[buttonNameBg1]:SetPoint("BOTTOM", frame, "BOTTOM",
-											-enchxOffset, enchyOffset)
-										frame.namedButtons[buttonNameBg2]:SetPoint("TOPRIGHT",
-											frame.namedButtons[buttonName], "TOPRIGHT", 10, 5)
-										enchyOffset = enchyOffset + 50
-										buttoncount = buttoncount + 1
-									end
-								else
-									print("button not found")
-								end
-							end
-						end
-						-- insert show/hide from below for cusbuttonactive and disabled etc
-						-- Increase yOffset for the next button
-						--enchyOffset = enchyOffset + 50
-					end
-				end
-
-				frame.otherEnchantsBg:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset)
-				frame.otherEnchants:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset, enchyOffset + 3)
-				frame.otherEnchants:SetScript("OnClick", function()
-					local customerName = PEtradeWho
-					customerName = string.lower(customerName)
-					if ProEnchantersOptions["DebugLevel"] == 66 then
-						print("Loading trade window buttons - slot specific")
-					end
-
-					local tItemName = GetTradeTargetItemInfo(7)
-
-					if tItemName then
-						if ProEnchantersOptions["DebugLevel"] == 66 then
-							print("tItemName returns: " .. tItemName)
-						end
-						ProEnchantersUpdateTradeWindowButtons(customerName)
-					elseif not tItemName then
-						if ProEnchantersOptions["DebugLevel"] == 66 then
-							print("no item name found")
-						end
-						ProEnchantersLoadTradeWindowFrame(customerName)
-					end
-					ProEnchantersUpdateTradeWindowText(customerName)
-					customerName = CapFirstLetter(customerName)
-					ProEnchantersCustomerNameEditBox:SetText(customerName)
+	-- Convert buttons: after pressing one the mats are converted and the window refreshes
+	for i, id in ipairs(PEConvertablesId) do
+		local name = PEConvertablesName[i]
+		local buttonName = name .. "button"
+		local buttonNameBg = name .. "bg"
+		frame.namedButtons[buttonName]:SetScript("PostClick", function(self, btn, down)
+			if (down) then
+				frame.namedButtons[buttonName]:Hide()
+				frame.namedButtons[buttonNameBg]:Hide()
+				local customerName = PEtradeWho
+				customerName = string.lower(customerName)
+				print("Pressed: " .. name)
+				-- how many of this essence are in the bags now, before the game converts them
+				local _, bagsBefore = PESearchInventoryForItems()
+				local countBefore = tonumber(bagsBefore and bagsBefore[tonumber(id)]) or 0
+				C_Timer.After(1.2, function()
+					ProEnchantersConvertMats(customerName, i, countBefore)
+					ProEnchantersUpdateTradeWindowButtons(customerName)
 				end)
-
-				enchyOffset = enchyOffset + 25
-
-
-
-				--[[for _, key in ipairs(keys) do
-					if buttoncount >= 10 then
-						break
-					end
-					if ProEnchantersCharOptions.filters[key] == true then
-						-- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
-						local matsDiff = {}
-						local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
-						local buttonName = key .. "buttonactive"
-						local buttonNameBg = key .. "buttonactivebg"
-						if matsMissingCheck ~= true then
-							if frame.namedButtons[buttonName] then
-								if not frame.namedButtons[buttonName]:IsVisible() then
-									frame.namedButtons[buttonName]:Show()
-									frame.namedButtons[buttonNameBg]:Show()
-									frame.namedButtons[buttonName]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-										enchyOffset)
-									frame.namedButtons[buttonNameBg]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-										enchyOffset)
-									-- Additional logic here
-									enchyOffset = enchyOffset + 50
-									buttoncount = buttoncount + 1
-								end
-							else
-								print("button not found")
-							end
-						elseif matsMissingCheck == true then
-							if frame.namedButtons[buttonName] then
-								frame.namedButtons[buttonName]:Hide()
-								frame.namedButtons[buttonNameBg]:Hide()
-							end
-						end
-					end
-				end]]
-
-				for _, key in ipairs(keys) do
-					if buttoncount >= 10 then
-						break
-					end
-					if ProEnchantersCharOptions.filters[key] == true then
-						-- if Mats Not Available, create additional small button with "Missing\nMats" button, else create button
-						local matsDiff = {}
-						local matsDiff, matsMissingCheck = ProEnchantersGetSingleMatsDiff(customerName, key)
-						local buttonName = key .. "buttondisabled"
-						local buttonNameBg1 = key .. "buttondisabledbg1"
-						local buttonNameBg2 = key .. "buttondisabledbg2"
-						if matsMissingCheck ~= true then
-							if frame.namedButtons[buttonName] then
-								frame.namedButtons[buttonName]:Hide()
-								frame.namedButtons[buttonNameBg1]:Hide()
-								frame.namedButtons[buttonNameBg2]:Hide()
-							end
-						elseif matsMissingCheck == true then
-							if frame.namedButtons[buttonName] then
-								if not frame.namedButtons[buttonName]:IsVisible() then
-									frame.namedButtons[buttonName]:Show()
-									frame.namedButtons[buttonNameBg1]:Show()
-									frame.namedButtons[buttonNameBg2]:Show()
-									frame.namedButtons[buttonName]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-										enchyOffset)
-									frame.namedButtons[buttonNameBg1]:SetPoint("BOTTOM", frame, "BOTTOM", -enchxOffset,
-										enchyOffset)
-									frame.namedButtons[buttonNameBg2]:SetPoint("TOPRIGHT", frame.namedButtons
-										[buttonName], "TOPRIGHT", 10, 5)
-									enchyOffset = enchyOffset + 50
-									buttoncount = buttoncount + 1
-								end
-							else
-								print("button not found")
-							end
-						end
-					end
-				end
-
-				for i, id in ipairs(PEConvertablesId) do
-					local name = PEConvertablesName[i]
-					local buttonName = name .. "button"
-					local buttonNameBg = name .. "bg"
-					frame.namedButtons[buttonName]:SetScript("PostClick", function(self, btn, down)
-						if (down) then
-							frame.namedButtons[buttonName]:Hide()
-							frame.namedButtons[buttonNameBg]:Hide()
-							local customerName = PEtradeWho
-							customerName = string.lower(customerName)
-							print("Pressed: " .. name)
-							C_Timer.After(1.2, function()
-								ProEnchantersConvertMats(customerName, i)
-								local tItemName = GetTradeTargetItemInfo(7)
-
-								if tItemName then
-									if ProEnchantersOptions["DebugLevel"] == 66 then
-										print("tItemName returns: " .. tItemName)
-									end
-									ProEnchantersUpdateTradeWindowButtons(customerName)
-								elseif not tItemName then
-									if ProEnchantersOptions["DebugLevel"] == 66 then
-										print("no item name found")
-									end
-									ProEnchantersLoadTradeWindowFrame(customerName)
-								end
-								--ProEnchantersUpdateTradeWindowButtons(customerName)
-								ProEnchantersUpdateTradeWindowText(customerName)
-							end)
-						end
-					end)
-				end
 			end
-		end
+		end)
 	end
+
+	-- Text box, work order buttons and the search box
+	ProEnchantersUpdateTradeWindowButtons(customerName)
 end
 
 --[[ Forwarded Scan to Parse entire area (like AH, but more frequent in idle)
@@ -12378,17 +11545,18 @@ local function LoadColorTables()
 		end
 	end
 
-	-- Initialize TopBarColor if it's not already set
-	initializeColorTable("TopBarColor", { 22 / 255, 26 / 255, 48 / 255 })
-	initializeColorTable("SecondaryBarColor", { 49 / 255, 48 / 255, 77 / 255 })
-	initializeColorTable("MainWindowBackground", { 22 / 255, 26 / 255, 48 / 255 })
-	initializeColorTable("BottomBarColor", { 22 / 255, 26 / 255, 48 / 255 })
-	initializeColorTable("EnchantsButtonColor", { 22 / 255, 26 / 255, 48 / 255 })
-	initializeColorTable("EnchantsButtonColorInactive", { 70 / 255, 70 / 255, 70 / 255 })
-	initializeColorTable("BorderColor", { 49 / 255, 48 / 255, 77 / 255 })
-	initializeColorTable("MainButtonColor", { 22 / 255, 26 / 255, 48 / 255 })
-	initializeColorTable("SettingsWindowBackground", { 49 / 255, 48 / 255, 77 / 255 })
-	initializeColorTable("ScrollBarColors", { 75 / 255, 75 / 255, 120 / 255 })
+	-- A new install starts with the Default preset (PE_COLOR_PRESETS). This used to list its own values,
+	-- which had lavender window borders (49, 48, 77) instead of the default near-black (2, 2, 2).
+	initializeColorTable("TopBarColor", PEDefaultColor("TopBarColor"))
+	initializeColorTable("SecondaryBarColor", PEDefaultColor("SecondaryBarColor"))
+	initializeColorTable("MainWindowBackground", PEDefaultColor("MainWindowBackground"))
+	initializeColorTable("BottomBarColor", PEDefaultColor("BottomBarColor"))
+	initializeColorTable("EnchantsButtonColor", PEDefaultColor("EnchantsButtonColor"))
+	initializeColorTable("EnchantsButtonColorInactive", PEDefaultColor("EnchantsButtonColorInactive"))
+	initializeColorTable("BorderColor", PEDefaultColor("BorderColor"))
+	initializeColorTable("MainButtonColor", PEDefaultColor("MainButtonColor"))
+	initializeColorTable("SettingsWindowBackground", PEDefaultColor("SettingsWindowBackground"))
+	initializeColorTable("ScrollBarColors", PEDefaultColor("ScrollBarColors"))
 
 	if ProEnchantersOptions.Colors.OpacityAmount == nil then
 		ProEnchantersOptions.Colors.OpacityAmount = 0.5
@@ -12752,6 +11920,11 @@ local function OnAddonLoaded()
 		ProEnchantersOptions["WhisperMats"] = ProEnchantersOptions["WhisperMats"]
 	end
 
+	-- Off by default: announce lists one item per line only when the player opts in
+	if ProEnchantersOptions["OneItemPerLine"] ~= true then
+		ProEnchantersOptions["OneItemPerLine"] = false
+	end
+
 	if ProEnchantersOptions["SimplifyTips"] ~= false then
 		ProEnchantersOptions["SimplifyTips"] = true
 	end
@@ -12949,6 +12122,7 @@ local function OnAddonLoaded()
 	ProEnchantersSoundsFrame = ProEnchantersCreateSoundsFrame()
 	ProEnchantersMsgLogContextFrame = ProEnchantersCreateMsgLogContextFrame()
 	ProEnchantersMsgLogFrame = ProEnchantersCreateMsgLogFrame()
+	ProEnchantersGoldPerHourFrame = ProEnchantersCreateGoldPerHourFrame()
 	
 	--ProEnchantersCustomerNameEditBox:SetText("tempdisabled") -- 
 	FilterEnchantButtons()
@@ -13033,6 +12207,7 @@ SLASH_PROENCHANTERSAFKMODE1 = "/peafkmode"
 SlashCmdList["PROENCHANTERS"] = function(msg)
 	if msg == "reset" then
 		FullResetFrames()
+		PERestoreEnchantsFrame()
 	elseif msg == "debugresult" then
 		DEFAULT_CHAT_FRAME:SetMaxLines(1000)
 		print("Chat frame line limit changed to 1000, reload to reset")
@@ -13045,6 +12220,10 @@ SlashCmdList["PROENCHANTERS"] = function(msg)
 	elseif msg == "cacheitems" then
 		--ProEnchantersTables.ItemCache = {}
 		PETestItemCacheTimed()
+	elseif msg == "gphreset" then
+		PEResetGoldTracking()
+		if PEUpdateGoldPerHourFrame then PEUpdateGoldPerHourFrame() end
+		print(YELLOWGREEN .. "Gold per hour session reset." .. ColorClose)
 	elseif msg == "goldreset" then
 		ResetGoldTraded()
 		ProEnchantersOptions["GoldSessionDate"] = PEGetSessionDate()
@@ -13141,7 +12320,7 @@ SlashCmdList["PROENCHANTERS"] = function(msg)
 		end
 		SendChatMessage(expanded, "WHISPER", nil, GetUnitName("player", true))
 	else
-		print("/pe " .. msg .. " cmd not found, minimap/wwc/ai/pi/goldreset/reset/cleartempignores available as options, /pehelp for more info")
+		print("/pe " .. msg .. " cmd not found, minimap/wwc/ai/pi/goldreset/gphreset/reset/cleartempignores available as options, /pehelp for more info")
 	end
 end
 
@@ -14978,11 +14157,19 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 		end
 
 		if cmdFound == false then
+			-- If pauseinvites is on, do not check for an invite word
+			if ProEnchantersCharOptions["PauseInvites"] == true then
+				if ProEnchantersOptions["DebugLevel"] == 88 then
+					print("Pause invites enabled, ending loop")
+				end
+				return
+			end
+
 			for _, tword in pairs(ProEnchantersOptions.invwords) do
 				local check1 = false
 				local check2 = false
-				local startPos, endPos = string.find(msgLower, tword)
-				if string.find(msgLower, tword, 1, true) then
+				-- the invite word has to start a word in the whisper ("need invite" yes, "binv" or "!inv" no)
+				if PEInviteWordMatches(msgLower, tword) then
 					if ProEnchantersOptions["DebugLevel"] == 88 then
 						print(tword .. " found in msg: " .. msgLower)
 					end
@@ -15238,8 +14425,7 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 			end
 		end
 
-		PEtradeWho = PEGetUnitName("NPC")
-		LastTradedPlayer = PEGetUnitName("NPC")
+		PEStartTradeSession() -- forgets the last trade and reads who this one is with
 		local customerName = PEtradeWho
 		customerName = string.lower(customerName)
 		-- AddTradeLine() to generate a work order for all trades? Optional
@@ -15298,6 +14484,11 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 						end
 						break
 					end
+				end
+				CreateCusWorkOrder(customerName)
+				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
+					local capCustomerName = CapFirstLetter(customerName)
+					ProEnchantersCustomerNameEditBox:SetText(capCustomerName)
 				end
 			end
 			if ProEnchantersOptions["TradeMsg"] then
@@ -15369,6 +14560,11 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 						break
 					end
 				end
+				CreateCusWorkOrder(customerName)
+				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
+					local capCustomerName = CapFirstLetter(customerName)
+					ProEnchantersCustomerNameEditBox:SetText(capCustomerName)
+				end
 			end
 			if ProEnchantersOptions["TradeMsg"] then
 				if ProEnchantersOptions["TradeMsg"] == "" then
@@ -15383,6 +14579,11 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 				local capPlayerName = CapFirstLetter(customerName)
 				SendChatMessage("Now trading with " .. capPlayerName, IsInRaid() and "RAID" or "PARTY")
 			end
+		end
+		CreateCusWorkOrder(customerName)
+		if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
+			local capCustomerName = CapFirstLetter(customerName)
+			ProEnchantersCustomerNameEditBox:SetText(capCustomerName)
 		end
 		if ProEnchantersOptions["DebugLevel"] == 66 then
 			print("Loading trade window buttons - not slot specific")
@@ -15403,13 +14604,16 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		end
 		ProEnchantersUpdateTradeWindowText(customerName)
 	elseif (event == "TRADE_MONEY_CHANGED") then
-		PEtradeWho = PEGetUnitName("NPC")
-		PlayerMoney = GetPlayerTradeMoney()
-		TargetMoney = GetTargetTradeMoney()
+		PECaptureTradeWho()
+		-- once both have accepted or the window has closed, the gold in the trade is final
+		if PETradeSnapshotAllowed() then
+			PlayerMoney = GetPlayerTradeMoney()
+			TargetMoney = GetTargetTradeMoney()
+		end
 		--Items Traded Start
 	elseif (event == "TRADE_PLAYER_ITEM_CHANGED") or (event == "TRADE_TARGET_ITEM_CHANGED") then
 		local eventSlot = ...
-		PEtradeWho = PEGetUnitName("NPC")
+		PECaptureTradeWho()
 		local customerName = PEtradeWho
 		customerName = string.lower(customerName)
 		local target = customerName
@@ -15417,6 +14621,13 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		player = string.lower(player)
 		local SlotTypeInput = ""
 
+		-- once both have accepted or the window has closed, the items in the trade are final:
+		-- this event's reading goes into a scratch copy and the recorded items are put back afterwards
+		local keptItems, keptTraded
+		if not PETradeSnapshotAllowed() then
+			keptItems, keptTraded = PEtradeWhoItems, ItemsTraded
+			PEtradeWhoItems = { player = {}, target = {} }
+		end
 		PEtradeWhoItems.player = {}
 		PEtradeWhoItems.target = {}
 		ItemsTraded = false
@@ -15434,7 +14645,11 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 
 			-- Self Items Traded
 
-			if playerEnchant ~= nil then
+			-- slots 1-6 are traded items; only slot 7 ("will not be traded") carries the enchant
+			if slot < 7 then
+				PEtradeWhoItems.player[slot] = { link = playerItemLink, quantity = playerQuantity }
+				ItemsTraded = true
+			elseif playerEnchant ~= nil then
 				PEtradeWhoItems.player[slot] = {
 					link = playerItemLink,
 					quantity = playerQuantity,
@@ -15442,13 +14657,13 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 						playerEnchant
 				}
 				ItemsTraded = true
-			elseif slot < 7 then
-				PEtradeWhoItems.player[slot] = { link = playerItemLink, quantity = playerQuantity }
-				ItemsTraded = true
 			end
 
 			-- Target Items Traded
-			if targetEnchant ~= nil then
+			if slot < 7 then
+				PEtradeWhoItems.target[slot] = { link = targetItemLink, quantity = targetQuantity }
+				ItemsTraded = true
+			elseif targetEnchant ~= nil then
 				PEtradeWhoItems.target[slot] = {
 					link = targetItemLink,
 					quantity = targetQuantity,
@@ -15456,10 +14671,10 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 						targetEnchant
 				}
 				ItemsTraded = true
-			elseif slot < 7 then
-				PEtradeWhoItems.target[slot] = { link = targetItemLink, quantity = targetQuantity }
-				ItemsTraded = true
 			end
+		end
+		if keptItems then
+			PEtradeWhoItems, ItemsTraded = keptItems, keptTraded
 		end
 
 		local function refreshTradeButtons()
@@ -15496,7 +14711,15 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		-- ItemsTraded = true
 		-- Items Traded End
 	elseif (event == "TRADE_ACCEPT_UPDATE") then
-		PEtradeWho = PEGetUnitName("NPC")
+		local playerAccepted, targetAccepted = ...
+		PECaptureTradeWho()
+		-- once both have accepted or the window has closed, the money and items in the trade are final:
+		-- this event's reading goes into a scratch copy and the recorded trade is put back afterwards
+		local keptTrade
+		if not PETradeSnapshotAllowed() then
+			keptTrade = { items = PEtradeWhoItems, traded = ItemsTraded, playerMoney = PlayerMoney, targetMoney = TargetMoney }
+			PEtradeWhoItems = { player = {}, target = {} }
+		end
 		local customerName = PEtradeWho
 		customerName = string.lower(customerName)
 		local target = customerName
@@ -15521,16 +14744,17 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 			local targetItemLink = GetTradeTargetItemLink(slot)
 
 			-- Self Items Traded
-			if playerEnchant ~= nil then
+			-- slots 1-6 are traded items; only slot 7 ("will not be traded") carries the enchant
+			if slot < 7 then
+				PEtradeWhoItems.player[slot] = { link = playerItemLink, quantity = playerQuantity }
+				ItemsTraded = true
+			elseif playerEnchant ~= nil then
 				PEtradeWhoItems.player[slot] = {
 					link = playerItemLink,
 					quantity = playerQuantity,
 					enchant =
 						playerEnchant
 				}
-				ItemsTraded = true
-			elseif slot < 7 then
-				PEtradeWhoItems.player[slot] = { link = playerItemLink, quantity = playerQuantity }
 				ItemsTraded = true
 			end
 
@@ -15546,6 +14770,13 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 				}
 				ItemsTraded = true
 			end
+		end
+		if keptTrade then
+			PEtradeWhoItems, ItemsTraded = keptTrade.items, keptTrade.traded
+			PlayerMoney, TargetMoney = keptTrade.playerMoney, keptTrade.targetMoney
+		end
+		if playerAccepted == 1 and targetAccepted == 1 then
+			PETradeLocked = true
 		end
 
 		local tItemName = GetTradeTargetItemInfo(7)
@@ -15569,16 +14800,24 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		-- Items Traded End
 	elseif (event == "TRADE_REQUEST_CANCEL") then
 		PEresetCurrentTradeData();
+		PETradeOpen = false
 	elseif (event == "UI_INFO_MESSAGE" or event == "UI_ERROR_MESSAGE") then
 		local type, msg = ...;
 		if (msg == ERR_TRADE_BAG_FULL or msg == ERR_TRADE_TARGET_BAG_FULL or msg == ERR_TRADE_CANCELLED
 				or msg == ERR_TRADE_TARGET_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED_IS) then
 			PEresetCurrentTradeData()
+			if msg == ERR_TRADE_CANCELLED then
+				PETradeOpen = false
+			else
+				PECaptureTradeWho() -- the window stays open after a bag full error: keep who it is with
+			end
 		elseif (msg == ERR_TRADE_COMPLETE) then
 			local expense = ProEnchantersTradeWindowFrame.expenseBox:GetText()
 			PEdoTrade(expense)
 		end
 	elseif event == "TRADE_CLOSED" then
+		-- the recorded trade is kept: "Trade complete" can arrive after the window has closed
+		PETradeOpen = false
 		RemoveTradeWindowInfo()
 		frame:Hide()
 		lowerframe:Hide()
@@ -15629,6 +14868,7 @@ ProEnchanters.frame:SetScript("OnEvent", function(self, event, ...)
 		ProEnchanters_OnChatEvent(self, event, ...)
 	elseif event == "TRADE_SHOW" or event == "TRADE_CLOSED" or event == "TRADE_REQUEST" or event == "TRADE_MONEY_CHANGED" or event == "TRADE_ACCEPT_UPDATE" or event == "TRADE_REQUEST_CANCEL" or event == "UI_INFO_MESSAGE" or event == "UI_ERROR_MESSAGE" or event == "TRADE_UPDATE" or event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_TARGET_ITEM_CHANGED" or event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
 		ProEnchanters_OnTradeEvent(self, event, ...)
+		if PETradeTrace then PETradeTrace(event, ...) end -- /petradedebug: what is recorded after the event
 	elseif event == "CHAT_MSG_LOOT" then 
 		ProEnchanters_OnLootEvent(self, event, ...)
 		--print(event .. " triggered detected")

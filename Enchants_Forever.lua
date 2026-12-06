@@ -259,11 +259,21 @@ ProEnchantersItemCacheTable = {
     wintersbite = "3819"
 }
 
+ProEnchantersBoPItemCacheTable = {
+    bloodofheroes = "12938",
+    frayedabominationstitching = "12735",
+    skinofshadow = "12753",
+    stratholmeholywater = "13180"
+}
+
+-- level = the Enchanting skill needed to learn the recipe in WoW Forever. The main window's Default sort
+-- shows the highest first (an enchant without a level goes to the bottom).
 CombinedEnchants = {
     ENCH1001 = {
         name = "Enchant 2H Weapon - Agility",
         slot = "Weapon",
         spell_id = 27837,
+        level = 290,
         stats = " (+25 Agi)",
         materials = {
             "10x " .. largebrilliantshard,
@@ -276,6 +286,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Greater Impact",
         slot = "Weapon",
         spell_id = 13937,
+        level = 240,
         stats = " (+7 Dmg)",
         materials = {
             "1x " .. largeradiantshard,
@@ -286,6 +297,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Impact",
         slot = "Weapon",
         spell_id = 13695,
+        level = 200,
         stats = " (+6 Dmg)",
         materials = {
             "2x " .. visiondust,
@@ -296,6 +308,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Lesser Agility",
         slot = "Weapon",
         spell_id = 1248510,
+        level = 210,
         stats = " (+15 Agi)",
         materials = {
             "2x " .. visiondust,
@@ -307,6 +320,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Lesser Impact",
         slot = "Weapon",
         spell_id = 13529,
+        level = 145,
         stats = " (+5 Dmg)",
         materials = {
             "1x " .. souldust,
@@ -317,6 +331,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Lesser Intellect",
         slot = "Weapon",
         spell_id = 7793,
+        level = 100,
         stats = " (+5 Int)",
         materials = {
             "4x " .. lessermagicessence
@@ -326,6 +341,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Lesser Spirit",
         slot = "Weapon",
         spell_id = 13380,
+        level = 110,
         stats = " (+5 Spirit)",
         materials = {
             "1x " .. lesserastralessence,
@@ -336,6 +352,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Lesser Strength",
         slot = "Weapon",
         spell_id = 1248511,
+        level = 220,
         stats = " (+15 Str)",
         materials = {
             "1x " .. visiondust,
@@ -347,6 +364,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Major Intellect",
         slot = "Weapon",
         spell_id = 20036,
+        level = 300,
         stats = " (+9 Int)",
         materials = {
             "12x " .. greatereternalessence,
@@ -357,6 +375,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Major Spirit",
         slot = "Weapon",
         spell_id = 20035,
+        level = 300,
         stats = " (+9 Spirit)",
         materials = {
             "12x " .. greatereternalessence,
@@ -367,6 +386,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Mighty Healing Power",
         slot = "Weapon",
         spell_id = 1248636,
+        level = 300,
         stats = " (+100 Healing, +34 Spell Dmg)",
         materials = {
             "4x " .. felcrystal,
@@ -381,6 +401,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Mighty Spell Power",
         slot = "Weapon",
         spell_id = 1248607,
+        level = 300,
         stats = " (+55 Spell Power)",
         materials = {
             "4x " .. felcrystal,
@@ -395,6 +416,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Minor Impact",
         slot = "Weapon",
         spell_id = 7745,
+        level = 100,
         stats = " (+4 Dmg)",
         materials = {
             "1x " .. strangedust,
@@ -405,6 +427,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Spellblasting",
         slot = "Weapon",
         spell_id = 1219580,
+        level = 300,
         stats = " (+65 Spell Power)",
         materials = {
             "3x " .. nexuscrystal,
@@ -417,6 +440,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Strength",
         slot = "Weapon",
         spell_id = 1248668,
+        level = 290,
         stats = " (+25 Str)",
         materials = {
             "8x " .. largebrilliantshard,
@@ -429,6 +453,7 @@ CombinedEnchants = {
         name = "Enchant 2H Weapon - Superior Impact",
         slot = "Weapon",
         spell_id = 20030,
+        level = 295,
         stats = " (+9 Dmg)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -439,6 +464,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Agility",
         slot = "Boots",
         spell_id = 13935,
+        level = 235,
         stats = " (+5 Agi)",
         materials = {
             "1x " .. greaternetheressence
@@ -448,6 +474,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Greater Agility",
         slot = "Boots",
         spell_id = 20023,
+        level = 295,
         stats = " (+7 Agi)",
         materials = {
             "8x " .. greatereternalessence
@@ -457,6 +484,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Greater Stamina",
         slot = "Boots",
         spell_id = 20020,
+        level = 260,
         stats = " (+7 Stam)",
         materials = {
             "6x " .. dreamdust
@@ -466,6 +494,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Lesser Agility",
         slot = "Boots",
         spell_id = 13637,
+        level = 160,
         stats = " (+4 Agi)",
         materials = {
             "1x " .. souldust
@@ -475,6 +504,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Lesser Spirit",
         slot = "Boots",
         spell_id = 13687,
+        level = 190,
         stats = " (+4 Spirit)",
         materials = {
             "2x " .. lessermysticessence
@@ -484,6 +514,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Lesser Stamina",
         slot = "Boots",
         spell_id = 13644,
+        level = 170,
         stats = " (+4 Stam)",
         materials = {
             "2x " .. souldust
@@ -493,6 +524,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Minor Agility",
         slot = "Boots",
         spell_id = 7867,
+        level = 125,
         stats = " (+3 Agi)",
         materials = {
             "3x " .. strangedust,
@@ -503,6 +535,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Minor Speed",
         slot = "Boots",
         spell_id = 13890,
+        level = 225,
         stats = " (4% Movespeed)",
         materials = {
             "1x " .. smallradiantshard,
@@ -514,6 +547,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Minor Stamina",
         slot = "Boots",
         spell_id = 7863,
+        level = 125,
         stats = " (+3 Stam)",
         materials = {
             "4x " .. strangedust
@@ -523,6 +557,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Spirit",
         slot = "Boots",
         spell_id = 20024,
+        level = 275,
         stats = " (+5 Spirit)",
         materials = {
             "2x " .. greatereternalessence,
@@ -533,6 +568,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Stamina",
         slot = "Boots",
         spell_id = 13836,
+        level = 215,
         stats = " (+5 Stam)",
         materials = {
             "2x " .. visiondust
@@ -542,6 +578,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Agility",
         slot = "Bracer",
         spell_id = 1248497,
+        level = 190,
         stats = " (+5 Agi)",
         materials = {
             "1x " .. visiondust
@@ -551,6 +588,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Deflection",
         slot = "Bracer",
         spell_id = 13931,
+        level = 235,
         stats = " (+7 Def)",
         materials = {
             "2x " .. lessernetheressence,
@@ -561,6 +599,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Agility",
         slot = "Bracer",
         spell_id = 1248500,
+        level = 240,
         stats = " (+7 Agi)",
         materials = {
             "3x " .. dreamdust,
@@ -571,6 +610,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Intellect",
         slot = "Bracer",
         spell_id = 20008,
+        level = 255,
         stats = " (+7 Int)",
         materials = {
             "2x " .. lessereternalessence
@@ -580,6 +620,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Spellpower",
         slot = "Bracer",
         spell_id = 1220624,
+        level = 300,
         stats = " (+16 Spell Power)",
         materials = {
             "3x " .. greatereternalessence,
@@ -592,6 +633,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Spirit",
         slot = "Bracer",
         spell_id = 13846,
+        level = 220,
         stats = " (+7 Spirit)",
         materials = {
             "1x " .. lessernetheressence,
@@ -602,6 +644,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Stamina",
         slot = "Bracer",
         spell_id = 13945,
+        level = 245,
         stats = " (+7 Stam)",
         materials = {
             "3x " .. dreamdust
@@ -611,6 +654,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Greater Strength",
         slot = "Bracer",
         spell_id = 13939,
+        level = 240,
         stats = " (+7 Str)",
         materials = {
             "1x " .. dreamdust,
@@ -621,6 +665,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Healing Power",
         slot = "Bracer",
         spell_id = 23802,
+        level = 300,
         stats = " (+24 Healing, +8 Spell Dmg)",
         materials = {
             "2x " .. largebrilliantshard,
@@ -633,6 +678,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Inferior Stamina",
         slot = "Bracer",
         spell_id = 7418,
+        level = 20,
         stats = " (+2 Stam)",
         materials = {
             "1x " .. moteofmagic
@@ -642,6 +688,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Intellect",
         slot = "Bracer",
         spell_id = 13822,
+        level = 210,
         stats = " (+5 Int)",
         materials = {
             "1x " .. lessernetheressence
@@ -651,6 +698,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Agility",
         slot = "Bracer",
         spell_id = 1248460,
+        level = 140,
         stats = " (+4 Agi)",
         materials = {
             "1x " .. lessermysticessence
@@ -660,6 +708,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Deflection",
         slot = "Bracer",
         spell_id = 13646,
+        level = 170,
         stats = " (+5 Def)",
         materials = {
             "1x " .. lessermysticessence,
@@ -670,6 +719,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Healing Power",
         slot = "Bracer",
         spell_id = 1248498,
+        level = 205,
         stats = " (+16 Healing, +6 Spell Dmg)",
         materials = {
             "2x " .. lessermysticessence
@@ -679,6 +729,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Intellect",
         slot = "Bracer",
         spell_id = 13622,
+        level = 150,
         stats = " (+3 Int)",
         materials = {
             "1x " .. greaterastralessence
@@ -688,6 +739,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Spirit",
         slot = "Bracer",
         spell_id = 7859,
+        level = 120,
         stats = " (+4 Spirit)",
         materials = {
             "1x " .. lesserastralessence
@@ -697,6 +749,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Stamina",
         slot = "Bracer",
         spell_id = 13501,
+        level = 130,
         stats = " (+4 Stam)",
         materials = {
             "1x " .. souldust
@@ -706,6 +759,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Lesser Strength",
         slot = "Bracer",
         spell_id = 13536,
+        level = 140,
         stats = " (+4 Str)",
         materials = {
             "1x " .. souldust
@@ -715,6 +769,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Mana Regeneration",
         slot = "Bracer",
         spell_id = 23801,
+        level = 290,
         stats = " (+4 Mp5)",
         materials = {
             "16x " .. illusiondust,
@@ -726,6 +781,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Agility",
         slot = "Bracer",
         spell_id = 7779,
+        level = 80,
         stats = " (+3 Agi)",
         materials = {
             "1x " .. strangedust,
@@ -736,6 +792,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Deflect",
         slot = "Bracer",
         spell_id = 7428,
+        level = 80,
         stats = " (+3 Def)",
         materials = {
             "1x " .. lessermagicessence
@@ -745,6 +802,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Healing Power",
         slot = "Bracer",
         spell_id = 1248459,
+        level = 90,
         stats = " (+8 Healing, +3 Spell Dmg)",
         materials = {
             "2x " .. lessermagicessence
@@ -754,6 +812,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Intellect",
         slot = "Bracer",
         spell_id = 1248458,
+        level = 70,
         stats = " (+3 Int)",
         materials = {
             "1x " .. lessermagicessence
@@ -763,6 +822,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Spirit",
         slot = "Bracer",
         spell_id = 7766,
+        level = 60,
         stats = " (+3 Spirit)",
         materials = {
             "1x " .. lessermagicessence
@@ -772,6 +832,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Stamina",
         slot = "Bracer",
         spell_id = 7457,
+        level = 50,
         stats = " (+3 Stam)",
         materials = {
             "2x " .. strangedust
@@ -781,6 +842,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Minor Strength",
         slot = "Bracer",
         spell_id = 7782,
+        level = 80,
         stats = " (+3 Str)",
         materials = {
             "3x " .. strangedust
@@ -790,6 +852,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Spirit",
         slot = "Bracer",
         spell_id = 13642,
+        level = 165,
         stats = " (+5 Spirit)",
         materials = {
             "1x " .. lessermysticessence
@@ -799,6 +862,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Stamina",
         slot = "Bracer",
         spell_id = 13648,
+        level = 170,
         stats = " (+5 Stam)",
         materials = {
             "3x " .. souldust
@@ -808,6 +872,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Strength",
         slot = "Bracer",
         spell_id = 13661,
+        level = 180,
         stats = " (+5 Str)",
         materials = {
             "1x " .. visiondust
@@ -817,6 +882,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Agility",
         slot = "Bracer",
         spell_id = 1248599,
+        level = 295,
         stats = " (+9 Agi)",
         materials = {
             "3x " .. illusiondust,
@@ -828,6 +894,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Deflection",
         slot = "Bracer",
         spell_id = 1248665,
+        level = 300,
         stats = " (+9 Def)",
         materials = {
             "3x " .. largebrilliantshard
@@ -837,6 +904,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Intellect",
         slot = "Bracer",
         spell_id = 1248661,
+        level = 300,
         stats = " (+9 Int)",
         materials = {
             "10x " .. greatereternalessence
@@ -846,6 +914,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Spirit",
         slot = "Bracer",
         spell_id = 20009,
+        level = 270,
         stats = " (+9 Spirit)",
         materials = {
             "2x " .. lessereternalessence,
@@ -856,6 +925,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Stamina",
         slot = "Bracer",
         spell_id = 20011,
+        level = 300,
         stats = " (+9 Stam)",
         materials = {
             "15x " .. illusiondust
@@ -865,6 +935,7 @@ CombinedEnchants = {
         name = "Enchant Bracer - Superior Strength",
         slot = "Bracer",
         spell_id = 20010,
+        level = 295,
         stats = " (+9 Str)",
         materials = {
             "6x " .. illusiondust,
@@ -875,6 +946,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Absorption",
         slot = "Chest",
         spell_id = 1249071,
+        level = 220,
         stats = " (25% Chance 50 Dmg Absorb)",
         materials = {
             "10x " .. dreamdust,
@@ -886,6 +958,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Greater Intellect",
         slot = "Chest",
         spell_id = 13663,
+        level = 185,
         stats = " (+6 Int)",
         materials = {
             "1x " .. lessermysticessence
@@ -895,6 +968,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Greater Stamina",
         slot = "Chest",
         spell_id = 13640,
+        level = 160,
         stats = " (+6 Stam)",
         materials = {
             "2x " .. souldust
@@ -904,6 +978,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Greater Stats",
         slot = "Chest",
         spell_id = 20025,
+        level = 300,
         stats = " (+4 All Stats)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -915,6 +990,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Inferior Stamina",
         slot = "Chest",
         spell_id = 7420,
+        level = 15,
         stats = " (+2 Stam)",
         materials = {
             "1x " .. strangedust
@@ -924,6 +1000,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Intellect",
         slot = "Chest",
         spell_id = 13607,
+        level = 145,
         stats = " (+4 Int)",
         materials = {
             "1x " .. greaterastralessence
@@ -933,6 +1010,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Lesser Absorption",
         slot = "Chest",
         spell_id = 13538,
+        level = 140,
         stats = " (5% Chance 25 Dmg Absorb)",
         materials = {
             "1x " .. strangedust,
@@ -944,6 +1022,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Lesser Intellect",
         slot = "Chest",
         spell_id = 7776,
+        level = 80,
         stats = " (+3 Int)",
         materials = {
             "2x " .. lessermagicessence
@@ -953,6 +1032,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Lesser Stamina",
         slot = "Chest",
         spell_id = 7748,
+        level = 60,
         stats = " (+3 Stam)",
         materials = {
             "1x " .. strangedust,
@@ -963,6 +1043,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Lesser Stats",
         slot = "Chest",
         spell_id = 13700,
+        level = 200,
         stats = " (+2 All Stats)",
         materials = {
             "1x " .. greatermysticessence,
@@ -974,6 +1055,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Major Intellect",
         slot = "Chest",
         spell_id = 20028,
+        level = 290,
         stats = " (+10 Int)",
         materials = {
             "3x " .. greatereternalessence,
@@ -984,6 +1066,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Major Stamina",
         slot = "Chest",
         spell_id = 20026,
+        level = 275,
         stats = " (+10 Stam)",
         materials = {
             "6x " .. illusiondust,
@@ -994,6 +1077,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Minor Absorption",
         slot = "Chest",
         spell_id = 7426,
+        level = 40,
         stats = " (2% Chance 10 Dmg Absorb)",
         materials = {
             "1x " .. lessermagicessence
@@ -1003,6 +1087,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Minor Intellect",
         slot = "Chest",
         spell_id = 7443,
+        level = 20,
         stats = " (+2 Int)",
         materials = {
             "1x " .. lessermagicessence
@@ -1012,6 +1097,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Minor Stats",
         slot = "Chest",
         spell_id = 13626,
+        level = 150,
         stats = " (+1 All Stats)",
         materials = {
             "1x " .. lesserastralessence,
@@ -1023,6 +1109,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Stamina",
         slot = "Chest",
         spell_id = 7857,
+        level = 120,
         stats = " (+4 Stam)",
         materials = {
             "2x " .. strangedust,
@@ -1033,6 +1120,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Stats",
         slot = "Chest",
         spell_id = 13941,
+        level = 245,
         stats = " (+3 All Stats)",
         materials = {
             "1x " .. largeradiantshard,
@@ -1044,6 +1132,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Superior Intellect",
         slot = "Chest",
         spell_id = 13917,
+        level = 230,
         stats = " (+8 Int)",
         materials = {
             "1x " .. greaternetheressence
@@ -1053,6 +1142,7 @@ CombinedEnchants = {
         name = "Enchant Chest - Superior Stamina",
         slot = "Chest",
         spell_id = 13858,
+        level = 220,
         stats = " (+8 Stam)",
         materials = {
             "3x " .. visiondust
@@ -1062,6 +1152,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Agility",
         slot = "Cloak",
         spell_id = 1219587,
+        level = 300,
         stats = " (+5 Agi)",
         materials = {
             "3x " .. greatereternalessence,
@@ -1073,6 +1164,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Defense",
         slot = "Cloak",
         spell_id = 13635,
+        level = 155,
         stats = " (+30 Armor)",
         materials = {
             "1x " .. smallglowingshard,
@@ -1083,6 +1175,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Dodge",
         slot = "Cloak",
         spell_id = 25086,
+        level = 300,
         stats = " (+1% Dodge)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1094,6 +1187,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Fire Resistance",
         slot = "Cloak",
         spell_id = 13657,
+        level = 175,
         stats = " (+12 Fire Res)",
         materials = {
             "1x " .. lessermysticessence,
@@ -1104,6 +1198,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Greater Defense",
         slot = "Cloak",
         spell_id = 13746,
+        level = 205,
         stats = " (+60 Armor)",
         materials = {
             "1x " .. visiondust
@@ -1113,6 +1208,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Greater Fire Resistance",
         slot = "Cloak",
         spell_id = 25081,
+        level = 300,
         stats = " (+15 Fire Res)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1124,6 +1220,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Greater Nature Resistance",
         slot = "Cloak",
         spell_id = 25082,
+        level = 300,
         stats = " (+15 Nature Res)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1135,6 +1232,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Greater Resistance",
         slot = "Cloak",
         spell_id = 20014,
+        level = 265,
         stats = " (+5 All Res)",
         materials = {
             "1x " .. lessereternalessence,
@@ -1149,6 +1247,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Lesser Agility",
         slot = "Cloak",
         spell_id = 13882,
+        level = 225,
         stats = " (+3 Agi)",
         materials = {
             "1x " .. lessernetheressence
@@ -1158,6 +1257,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Lesser Fire Resistance",
         slot = "Cloak",
         spell_id = 7861,
+        level = 125,
         stats = " (+10 Fire Res)",
         materials = {
             "1x " .. fireoil,
@@ -1168,6 +1268,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Lesser Protection",
         slot = "Cloak",
         spell_id = 13421,
+        level = 115,
         stats = " (+20 Armor)",
         materials = {
             "3x " .. strangedust,
@@ -1178,6 +1279,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Lesser Shadow Resistance",
         slot = "Cloak",
         spell_id = 13522,
+        level = 135,
         stats = " (+10 Shadow Res)",
         materials = {
             "1x " .. lesserastralessence,
@@ -1188,6 +1290,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Minor Agility",
         slot = "Cloak",
         spell_id = 13419,
+        level = 110,
         stats = " (+3 Agi)",
         materials = {
             "1x " .. lesserastralessence
@@ -1197,6 +1300,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Minor Protection",
         slot = "Cloak",
         spell_id = 7771,
+        level = 70,
         stats = " (+10 Armor)",
         materials = {
             "2x " .. strangedust
@@ -1206,6 +1310,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Minor Resistance",
         slot = "Cloak",
         spell_id = 7454,
+        level = 70,
         stats = " (+2 All Res)",
         materials = {
             "1x " .. strangedust,
@@ -1216,6 +1321,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Resistance",
         slot = "Cloak",
         spell_id = 13794,
+        level = 205,
         stats = " (+3 All Res)",
         materials = {
             "1x " .. lessernetheressence
@@ -1225,6 +1331,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Stealth",
         slot = "Cloak",
         spell_id = 25083,
+        level = 300,
         stats = " (+1 Stealth)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1236,6 +1343,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Subtlety",
         slot = "Cloak",
         spell_id = 25084,
+        level = 300,
         stats = " (-2% Threat)",
         materials = {
             "4x " .. nexuscrystal,
@@ -1247,6 +1355,7 @@ CombinedEnchants = {
         name = "Enchant Cloak - Superior Defense",
         slot = "Cloak",
         spell_id = 20015,
+        level = 285,
         stats = " (+70 Armor)",
         materials = {
             "8x " .. illusiondust
@@ -1256,6 +1365,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Advanced Herbalism",
         slot = "Gloves",
         spell_id = 13868,
+        level = 225,
         stats = " (+5 Herbalism)",
         materials = {
             "2x " .. visiondust,
@@ -1266,6 +1376,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Advanced Mining",
         slot = "Gloves",
         spell_id = 13841,
+        level = 215,
         stats = " (+5 Mining)",
         materials = {
             "2x " .. visiondust,
@@ -1276,6 +1387,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Advanced Skinning",
         slot = "Gloves",
         spell_id = 1248528,
+        level = 250,
         stats = " (+10 Skinning)",
         materials = {
             "2x " .. dreamdust,
@@ -1286,6 +1398,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Agility",
         slot = "Gloves",
         spell_id = 13815,
+        level = 210,
         stats = " (+7 Agi)",
         materials = {
             "1x " .. visiondust
@@ -1295,6 +1408,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Arcane Power",
         slot = "Gloves",
         spell_id = 1213626,
+        level = 300,
         stats = " (+20 Arcane Dmg)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1306,6 +1420,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Fire Power",
         slot = "Gloves",
         spell_id = 25078,
+        level = 300,
         stats = " (+20 Fire Dmg)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1317,6 +1432,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Fishing",
         slot = "Gloves",
         spell_id = 13620,
+        level = 145,
         stats = " (+2 Fishing)",
         materials = {
             "1x " .. souldust,
@@ -1327,6 +1443,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Frost Power",
         slot = "Gloves",
         spell_id = 25074,
+        level = 300,
         stats = " (+20 Frost Dmg)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1338,6 +1455,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Greater Agility",
         slot = "Gloves",
         spell_id = 20012,
+        level = 270,
         stats = " (+10 Agi)",
         materials = {
             "2x " .. lessereternalessence,
@@ -1348,6 +1466,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Greater Strength",
         slot = "Gloves",
         spell_id = 20013,
+        level = 295,
         stats = " (+10 Str)",
         materials = {
             "4x " .. greatereternalessence,
@@ -1358,6 +1477,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Healing Power",
         slot = "Gloves",
         spell_id = 25079,
+        level = 300,
         stats = " (+35 Healing, +12 Spell Dmg)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1369,6 +1489,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Herbalism",
         slot = "Gloves",
         spell_id = 13617,
+        level = 145,
         stats = " (+2 Herbalism)",
         materials = {
             "1x " .. souldust,
@@ -1379,6 +1500,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Holy Power",
         slot = "Gloves",
         spell_id = 1213622,
+        level = 300,
         stats = " (+20 Holy Dmg)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1391,6 +1513,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Lotus Claw",
         slot = "Gloves",
         spell_id = 1294054,
+        level = 290,
         stats = " (Death Lotus Chance)",
         materials = {
             "1x " .. deathlotus,
@@ -1403,6 +1526,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Mining",
         slot = "Gloves",
         spell_id = 13612,
+        level = 145,
         stats = " (+2 Mining)",
         materials = {
             "1x " .. souldust,
@@ -1413,6 +1537,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Minor Haste",
         slot = "Gloves",
         spell_id = 13948,
+        level = 250,
         stats = " (+1% Haste)",
         materials = {
             "1x " .. largeradiantshard,
@@ -1423,6 +1548,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Natural Power",
         slot = "Gloves",
         spell_id = 1248645,
+        level = 300,
         stats = " (+20 Nature Dmg)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1434,6 +1560,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Riding Skill",
         slot = "Gloves",
         spell_id = 13947,
+        level = 250,
         stats = " (2% Mount Movespeed)",
         materials = {
             "1x " .. largeradiantshard,
@@ -1444,6 +1571,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Shadow Power",
         slot = "Gloves",
         spell_id = 25073,
+        level = 300,
         stats = " (+20 Shadow Dmg)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1455,6 +1583,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Skinning",
         slot = "Gloves",
         spell_id = 13698,
+        level = 200,
         stats = " (+5 Skinning)",
         materials = {
             "1x " .. visiondust,
@@ -1465,6 +1594,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Strength",
         slot = "Gloves",
         spell_id = 13887,
+        level = 225,
         stats = " (+7 Str)",
         materials = {
             "1x " .. lessernetheressence,
@@ -1475,6 +1605,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Superior Agility",
         slot = "Gloves",
         spell_id = 25080,
+        level = 300,
         stats = " (+15 Agi)",
         materials = {
             "3x " .. nexuscrystal,
@@ -1486,6 +1617,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Superior Strength",
         slot = "Gloves",
         spell_id = 1248640,
+        level = 300,
         stats = " (+15 Str)",
         materials = {
             "4x " .. nexuscrystal,
@@ -1497,6 +1629,7 @@ CombinedEnchants = {
         name = "Enchant Gloves - Threat",
         slot = "Gloves",
         spell_id = 25072,
+        level = 300,
         stats = " (+2% Threat Gen)",
         materials = {
             "4x " .. nexuscrystal,
@@ -1508,6 +1641,7 @@ CombinedEnchants = {
         name = "Enchant Necklace - Agility",
         slot = "Necklace",
         spell_id = 1249059,
+        level = 210,
         stats = " (+5 Agi)",
         materials = {
             "2x " .. greaternetheressence,
@@ -1521,6 +1655,7 @@ CombinedEnchants = {
         name = "Enchant Necklace - Deflection",
         slot = "Necklace",
         spell_id = 1249060,
+        level = 210,
         stats = " (+5 Def)",
         materials = {
             "8x " .. greaternetheressence,
@@ -1534,6 +1669,7 @@ CombinedEnchants = {
         name = "Enchant Necklace - Healing Power",
         slot = "Necklace",
         spell_id = 1249058,
+        level = 210,
         stats = " (+11 Healing, +4 Spell Dmg)",
         materials = {
             "3x " .. greaternetheressence,
@@ -1547,6 +1683,7 @@ CombinedEnchants = {
         name = "Enchant Necklace - Spell Power",
         slot = "Necklace",
         spell_id = 1249057,
+        level = 210,
         stats = " (+6 Spell Power)",
         materials = {
             "5x " .. greaternetheressence,
@@ -1560,6 +1697,7 @@ CombinedEnchants = {
         name = "Enchant Necklace - Strength",
         slot = "Necklace",
         spell_id = 1249019,
+        level = 210,
         stats = " (+5 Str)",
         materials = {
             "4x " .. greaternetheressence,
@@ -1573,6 +1711,7 @@ CombinedEnchants = {
         name = "Enchant Off-Hand - Excellent Spirit",
         slot = "Off-Hand",
         spell_id = 1219578,
+        level = 300,
         stats = " (+12 Spirit)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1584,6 +1723,7 @@ CombinedEnchants = {
         name = "Enchant Off-Hand - Superior Intellect",
         slot = "Off-Hand",
         spell_id = 1219577,
+        level = 300,
         stats = " (+9 Int)",
         materials = {
             "2x " .. nexuscrystal,
@@ -1595,6 +1735,7 @@ CombinedEnchants = {
         name = "Enchant Off-Hand - Wisdom",
         slot = "Off-Hand",
         spell_id = 1219579,
+        level = 300,
         stats = " (+6 Int, +5 Spirit)",
         materials = {
             "6x " .. largebrilliantshard,
@@ -1607,6 +1748,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Critical Strike",
         slot = "Shield",
         spell_id = 1220623,
+        level = 300,
         stats = " (+1% Crit Chance)",
         materials = {
             "5x " .. largebrilliantshard,
@@ -1618,6 +1760,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Excellent Stamina",
         slot = "Shield",
         spell_id = 1219581,
+        level = 300,
         stats = " (+12 Stam)",
         materials = {
             "6x " .. largebrilliantshard,
@@ -1629,6 +1772,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Frost Resistance",
         slot = "Shield",
         spell_id = 13933,
+        level = 235,
         stats = " (+8 Frost Res)",
         materials = {
             "1x " .. largeradiantshard,
@@ -1639,6 +1783,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Greater Spirit",
         slot = "Shield",
         spell_id = 13905,
+        level = 230,
         stats = " (+7 Spirit)",
         materials = {
             "2x " .. lessernetheressence,
@@ -1649,6 +1794,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Greater Stamina",
         slot = "Shield",
         spell_id = 20017,
+        level = 265,
         stats = " (+9 Stam)",
         materials = {
             "6x " .. dreamdust
@@ -1658,6 +1804,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Lesser Block",
         slot = "Shield",
         spell_id = 13689,
+        level = 195,
         stats = " (+2% Block)",
         materials = {
             "1x " .. greatermysticessence,
@@ -1669,6 +1816,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Lesser Protection",
         slot = "Shield",
         spell_id = 13464,
+        level = 115,
         stats = " (+30 Armor)",
         materials = {
             "1x " .. strangedust,
@@ -1679,6 +1827,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Lesser Spirit",
         slot = "Shield",
         spell_id = 13485,
+        level = 130,
         stats = " (+3 Spirit)",
         materials = {
             "1x " .. lesserastralessence,
@@ -1689,6 +1838,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Lesser Stamina",
         slot = "Shield",
         spell_id = 13631,
+        level = 155,
         stats = " (+5 Stam)",
         materials = {
             "1x " .. lessermysticessence
@@ -1698,6 +1848,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Minor Stamina",
         slot = "Shield",
         spell_id = 13378,
+        level = 105,
         stats = " (+3 Stam)",
         materials = {
             "1x " .. lesserastralessence,
@@ -1708,6 +1859,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Spirit",
         slot = "Shield",
         spell_id = 13659,
+        level = 180,
         stats = " (+5 Spirit)",
         materials = {
             "1x " .. lessermysticessence,
@@ -1718,6 +1870,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Stamina",
         slot = "Shield",
         spell_id = 13817,
+        level = 210,
         stats = " (+7 Stam)",
         materials = {
             "2x " .. visiondust
@@ -1727,6 +1880,7 @@ CombinedEnchants = {
         name = "Enchant Shield - Superior Spirit",
         slot = "Shield",
         spell_id = 20016,
+        level = 280,
         stats = " (+9 Spirit)",
         materials = {
             "2x " .. greatereternalessence,
@@ -1737,6 +1891,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Agility",
         slot = "Weapon",
         spell_id = 23800,
+        level = 290,
         stats = " (+15 Agi)",
         materials = {
             "6x " .. largebrilliantshard,
@@ -1749,6 +1904,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Crusader",
         slot = "Weapon",
         spell_id = 20034,
+        level = 300,
         stats = " (+100 Str and Heal Chance)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -1759,6 +1915,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Demonslaying",
         slot = "Weapon",
         spell_id = 13915,
+        level = 230,
         stats = " (+100 Dmg to Demon)",
         materials = {
             "1x " .. smallradiantshard,
@@ -1770,6 +1927,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Fiery Weapon",
         slot = "Weapon",
         spell_id = 13898,
+        level = 265,
         stats = " (+40 Fire Dmg On Melee Hit)",
         materials = {
             "2x " .. smallradiantshard,
@@ -1780,6 +1938,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Greater Striking",
         slot = "Weapon",
         spell_id = 13943,
+        level = 245,
         stats = " (+4 Dmg)",
         materials = {
             "1x " .. largeradiantshard,
@@ -1790,6 +1949,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Healing Power",
         slot = "Weapon",
         spell_id = 22750,
+        level = 300,
         stats = " (+55 Healing, +19 Spell Dmg)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -1803,6 +1963,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Icy Chill",
         slot = "Weapon",
         spell_id = 20029,
+        level = 285,
         stats = " (Chill On Hit Chance)",
         materials = {
             "4x " .. smallbrilliantshard,
@@ -1815,6 +1976,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Insight",
         slot = "Weapon",
         spell_id = 1248757,
+        level = 140,
         stats = " (Spirit Proc on Cast)",
         materials = {
             "10x " .. strangedust,
@@ -1828,6 +1990,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Lesser Beastslayer",
         slot = "Weapon",
         spell_id = 13653,
+        level = 175,
         stats = " (+6 Beast Dmg)",
         materials = {
             "1x " .. largefang,
@@ -1838,6 +2001,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Lesser Elemental Slayer",
         slot = "Weapon",
         spell_id = 13655,
+        level = 175,
         stats = " (+6 Elemental Dmg)",
         materials = {
             "1x " .. elementalearth,
@@ -1848,6 +2012,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Lesser Striking",
         slot = "Weapon",
         spell_id = 13503,
+        level = 140,
         stats = " (+2 Dmg)",
         materials = {
             "1x " .. souldust,
@@ -1858,6 +2023,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Lifestealing",
         slot = "Weapon",
         spell_id = 20032,
+        level = 300,
         stats = " (+30 Heal Proc Chance)",
         materials = {
             "6x " .. largebrilliantshard,
@@ -1869,6 +2035,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Mighty Intellect",
         slot = "Weapon",
         spell_id = 23804,
+        level = 300,
         stats = " (+22 Int)",
         materials = {
             "15x " .. largebrilliantshard,
@@ -1880,6 +2047,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Mighty Spirit",
         slot = "Weapon",
         spell_id = 23803,
+        level = 300,
         stats = " (+22 Spirit)",
         materials = {
             "10x " .. largebrilliantshard,
@@ -1891,6 +2059,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Minor Beastslayer",
         slot = "Weapon",
         spell_id = 7786,
+        level = 90,
         stats = " (+2 Beast Dmg)",
         materials = {
             "2x " .. strangedust,
@@ -1901,6 +2070,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Minor Striking",
         slot = "Weapon",
         spell_id = 7788,
+        level = 90,
         stats = " (+1 Dmg)",
         materials = {
             "1x " .. strangedust,
@@ -1912,6 +2082,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Recovery",
         slot = "Weapon",
         spell_id = 1248760,
+        level = 140,
         stats = " (Heal on Parry/Dodge)",
         materials = {
             "6x " .. souldust,
@@ -1925,6 +2096,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Revelation",
         slot = "Weapon",
         spell_id = 1248805,
+        level = 140,
         stats = " (Spell Crit Proc)",
         materials = {
             "8x " .. souldust,
@@ -1938,6 +2110,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Spell Power",
         slot = "Weapon",
         spell_id = 22749,
+        level = 300,
         stats = " (+30 Spell Dmg)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -1952,6 +2125,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Strength",
         slot = "Weapon",
         spell_id = 23799,
+        level = 290,
         stats = " (+15 Str)",
         materials = {
             "6x " .. largebrilliantshard,
@@ -1964,6 +2138,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Striking",
         slot = "Weapon",
         spell_id = 13693,
+        level = 195,
         stats = " (+3 Dmg)",
         materials = {
             "1x " .. greatermysticessence,
@@ -1974,6 +2149,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Superior Striking",
         slot = "Weapon",
         spell_id = 20031,
+        level = 300,
         stats = " (+5 Dmg)",
         materials = {
             "2x " .. largebrilliantshard,
@@ -1984,6 +2160,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Unholy Weapon",
         slot = "Weapon",
         spell_id = 20033,
+        level = 295,
         stats = " (-15 Dmg Curse Chance)",
         materials = {
             "4x " .. largebrilliantshard,
@@ -1994,6 +2171,7 @@ CombinedEnchants = {
         name = "Enchant Weapon - Winter's Might",
         slot = "Weapon",
         spell_id = 21931,
+        level = 190,
         stats = " (+15 Frost Dmg)",
         materials = {
             "1x " .. greatermysticessence,
@@ -2006,6 +2184,7 @@ CombinedEnchants = {
         name = "Enchant Boots - Speed",
         slot = "Boots",
         spell_id = 1328948,
+        level = 280,
         stats = " (8% Movespeed)",
         materials = {
             "2x " .. largeradiantshard,
