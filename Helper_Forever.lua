@@ -609,8 +609,8 @@ function GetAllReqEnchNoLink(customerName)
                 for enchantID, count in pairs(enchantCounts) do
                     local enchName, enchStats = GetEnchantName(enchantID)
                     local enchNameShort = stringshorten(enchName)
-                    local enchComplete = enchNameShort .. enchStats
-                    table.insert(AllEnchReq, count .. "x " .. enchComplete)
+                    local enchDisplay = (PEGetEnchantLink and PEGetEnchantLink(enchantID, enchNameShort)) or enchNameShort
+                    table.insert(AllEnchReq, count .. "x " .. enchDisplay .. (enchStats or ""))
                 end
                 return AllEnchReq
             end
@@ -1078,8 +1078,13 @@ function LinkMissingMats(enchantID, customerName)
             end
             table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
         end
+        if #items == 0 then
+            return
+        end
         if customerName then
-            PESendAnnounceList(customerName, "Mat's Missing for " .. enchantName .. ":", items)
+            local enchLink = (PEGetEnchantLink and PEGetEnchantLink(enchantID, enchantName)) or enchantName
+            local enchStats = (CombinedEnchants and CombinedEnchants[enchantID] and CombinedEnchants[enchantID].stats) or ""
+            PESendAnnounceList(customerName, "Mat's Missing for " .. enchLink .. enchStats .. ":", items)
         else
             print("No Customer Name found")
         end
@@ -1300,14 +1305,25 @@ function LinkAllMissingMats(customerName)
         return
     end
 
-    if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
+    if ProEnchantersOptions and ProEnchantersOptions["OneItemPerLine"] == true and (PESendAnnounceSections or PESendAnnounceList) then
         local items = {}
         for itemId, quantity in pairs(missingMats) do
             local material = select(2, C_Item.GetItemInfo(itemId)) or tostring(itemId)
             table.insert(items, quantity.q .. "x " .. tostring(material) .. " (" .. quantity.r .. " received)")
         end
+        if #items == 0 then
+            return
+        end
         if customerName then
-            PESendAnnounceList(customerName, "Mat's still missing:", items)
+            if PESendAnnounceSections then
+                local reqEnchants = GetAllReqEnchNoLink and GetAllReqEnchNoLink(customerName) or {}
+                PESendAnnounceSections(customerName, {
+                    { header = "All Enchants Req:", items = reqEnchants },
+                    { header = "Mat's still missing:", items = items },
+                })
+            else
+                PESendAnnounceList(customerName, "Mat's still missing:", items)
+            end
         else
             print("No Customer Name found")
         end

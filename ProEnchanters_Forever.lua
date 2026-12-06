@@ -10779,8 +10779,19 @@ function CreateCusWorkOrder(customerName, bypass)
 			if allmatsReq == "" then
 				return
 			end
-			if ProEnchantersOptions["OneItemPerLine"] == true and PESendAnnounceList then
-				PESendAnnounceList(cusName, "All Mats Needed:", allmatsReq)
+			if ProEnchantersOptions["OneItemPerLine"] == true and (PESendAnnounceSections or PESendAnnounceList) then
+				if #allmatsReq == 0 then
+					return
+				end
+				if PESendAnnounceSections then
+					local allEnchReq = GetAllReqEnchNoLink and GetAllReqEnchNoLink(customerName) or {}
+					PESendAnnounceSections(cusName, {
+						{ header = "All Enchants Req:", items = allEnchReq },
+						{ header = "All Mats Needed:", items = allmatsReq },
+					})
+				else
+					PESendAnnounceList(cusName, "All Mats Needed:", allmatsReq)
+				end
 				return
 			end
 			if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then

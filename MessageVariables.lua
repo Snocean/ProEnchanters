@@ -205,31 +205,42 @@ local function GetAnnounceSortKey(entry)
 	return string.lower(linked or entry)
 end
 
--- Formats an announcement header + sorted "- <item>" lines and sends via the
--- addon's standard customer routing (WhisperMats > Party/Raid > Whisper > Party/Raid).
-function PESendAnnounceList(customerName, headerText, items)
-	if not items or #items == 0 then
-		return
-	end
-
-	local sortedItems = {}
-	for _, item in ipairs(items) do
-		if type(item) == "string" and item ~= "" then
-			table.insert(sortedItems, item)
+-- Returns a clickable chat link for a CombinedEnchants entry, falling back to
+-- fallbackText (or the enchant's name) if the client cannot build a spell/recipe link.
+function PEGetEnchantLink(enchantID, fallbackText)
+	local info = CombinedEnchants and CombinedEnchants[enchantID]
+	local spellID = info and tonumber(info.spell_id)
+	if spellID then
+		if C_Spell and C_Spell.GetSpellLink then
+			local ok, link = pcall(C_Spell.GetSpellLink, spellID)
+			if ok and type(link) == "string" and link ~= "" and not IsSecret(link) then
+				return link
+			end
+		end
+		if GetSpellLink then
+			local ok, link = pcall(GetSpellLink, spellID)
+			if ok and type(link) == "string" and link ~= "" and not IsSecret(link) then
+				return link
+			end
+		end
+		if C_TradeSkillUI and C_TradeSkillUI.GetRecipeLink then
+			local ok, link = pcall(C_TradeSkillUI.GetRecipeLink, spellID)
+			if ok and type(link) == "string" and link ~= "" and not IsSecret(link) then
+				return link
+			end
 		end
 	end
-	if #sortedItems == 0 then
+	return fallbackText or (info and info.name) or tostring(enchantID or "")
+end
+
+-- Formats one or more { header = "...", items = { ... } } sections, sorting
+-- items alphabetically within each section, and dispatches all lines via the
+-- paced FIFO queue. Customer name prefix (in party/raid) is placed once on the
+-- first emitted header line.
+function PESendAnnounceSections(customerName, sections)
+	if type(sections) ~= "table" or #sections == 0 then
 		return
 	end
-
-	table.sort(sortedItems, function(a, b)
-		local keyA = GetAnnounceSortKey(a)
-		local keyB = GetAnnounceSortKey(b)
-		if keyA ~= keyB then
-			return keyA < keyB
-		end
-		return string.lower(a) < string.lower(b)
-	end)
 
 	local hasName = type(customerName) == "string" and customerName ~= ""
 	local chatType, target, namePrefix
@@ -247,11 +258,52 @@ function PESendAnnounceList(customerName, headerText, items)
 		namePrefix = ""
 	end
 
-	local lines = { namePrefix .. headerText }
-	for _, item in ipairs(sortedItems) do
-		table.insert(lines, "- " .. item)
+	local lines = {}
+	local prefixedFirst = false
+	for _, section in ipairs(sections) do
+		local items = section and section.items
+		local sortedItems = {}
+		if type(items) == "table" then
+			for _, item in ipairs(items) do
+				if type(item) == "string" and item ~= "" then
+					table.insert(sortedItems, item)
+				end
+			end
+		end
+		if #sortedItems > 0 then
+			table.sort(sortedItems, function(a, b)
+				local keyA = GetAnnounceSortKey(a)
+				local keyB = GetAnnounceSortKey(b)
+				if keyA ~= keyB then
+					return keyA < keyB
+				end
+				return string.lower(a) < string.lower(b)
+			end)
+			local header = section.header or ""
+			if not prefixedFirst then
+				header = namePrefix .. header
+				prefixedFirst = true
+			end
+			if header ~= "" then
+				table.insert(lines, header)
+			end
+			for _, item in ipairs(sortedItems) do
+				table.insert(lines, "- " .. item)
+			end
+		end
 	end
-	PESendChatLines(lines, chatType, target)
+
+	if #lines > 0 then
+		PESendChatLines(lines, chatType, target)
+	end
+end
+
+-- Formats an announcement header + sorted "- <item>" lines and sends via the
+-- addon's standard customer routing (WhisperMats > Party/Raid > Whisper > Party/Raid).
+function PESendAnnounceList(customerName, headerText, items)
+	PESendAnnounceSections(customerName, {
+		{ header = headerText, items = items },
+	})
 end
 
 -- Keeps the link of the player's own Enchanting whenever the Professions window
