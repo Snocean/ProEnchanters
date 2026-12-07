@@ -12,9 +12,1221 @@ local SendChatMessage = function(...)
 	return (PESendChatMessage or _G.SendChatMessage)(...)
 end
 
-function PEfilterCheck(msg, author2) -- Need to sort this
+-- ============================================================================
+-- Ignored Players (Settings > Invites > "Ignored Players")
+--
+-- ProEnchantersOptions.ignoredplayers keeps the names as they were typed (for the edit box). Names are
+-- compared without realm and in lower case, so "EFFIN SHAM", "Effin Sham" and "effin sham-Realm" are
+-- the same player. An ignored player's chat messages are never potential customers and their whispered
+-- invite words do not invite them.
+-- ============================================================================
+function PEIgnoreKey(name)
+    if type(name) ~= "string" then
+        return ""
+    end
+    name = string.gsub(name, "%-.*", "")
+    name = string.match(name, "^%s*(.-)%s*$") or ""
+    if string.utf8lower then
+        return string.utf8lower(name)
+    end
+    return string.lower(name)
+end
+
+-- On Pro Enchanters' own Ignored Players list (the box in the Ignored Players window)
+function PEIsOnOwnIgnoreList(name)
+    local key = PEIgnoreKey(name)
+    if key == "" or not ProEnchantersOptions or type(ProEnchantersOptions.ignoredplayers) ~= "table" then
+        return false
+    end
+    for _, ignored in ipairs(ProEnchantersOptions.ignoredplayers) do
+        if PEIgnoreKey(ignored) == key then
+            return true
+        end
+    end
+    return false
+end
+
+-- Global Ignore List (another addon): its player ignores are read from its saved list, GlobalIgnoreDB,
+-- never copied, so adding, removing or an ignore running out there counts here.
+-- The lookup is rebuilt when its list changes size, or once a minute (a change that keeps the same size),
+-- and only when a chat line needs it, so even a long list costs about a millisecond now and then.
+-- Sorting the names is only needed for the Ignored Players window, so it happens there.
+PE_GIL_REFRESH_SECONDS = 60
+PE_GIL_CACHE = { list = nil, count = -1, builtAt = -1000, keys = {}, names = {}, sorted = true }
+
+function PEGlobalIgnoreListInstalled()
+    return type(GlobalIgnoreDB) == "table" and type(GlobalIgnoreDB.ignoreList) == "table"
+end
+
+-- lower-case names without realm -> true (rebuilt only when needed)
+function PEGetGlobalIgnoreKeys()
+    if not PEGlobalIgnoreListInstalled() then
+        return nil
+    end
+    local list = GlobalIgnoreDB.ignoreList
+    local types = type(GlobalIgnoreDB.typeList) == "table" and GlobalIgnoreDB.typeList or {}
+    local now = GetTime and GetTime() or 0
+    local cache = PE_GIL_CACHE
+    if cache.list ~= list or cache.count ~= #list or now - cache.builtAt > PE_GIL_REFRESH_SECONDS then
+        local keys, names = {}, {}
+        for i, entry in ipairs(list) do
+            local entryType = types[i]
+            -- player ignores only (GIL also keeps whole servers and NPCs)
+            if type(entry) == "string" and (entryType == nil or entryType == "player") then
+                local key = PEIgnoreKey(entry)
+                if key ~= "" and not keys[key] then
+                    keys[key] = true
+                    names[#names + 1] = (string.gsub(entry, "%-.*", ""))
+                end
+            end
+        end
+        cache.list, cache.count, cache.builtAt, cache.keys, cache.names, cache.sorted = list, #list, now, keys, names, false
+    end
+    return cache.keys
+end
+
+-- keys, and the names as GIL shows them (no realm) sorted, for the Ignored Players window
+function PEGetGlobalIgnoreNames()
+    local keys = PEGetGlobalIgnoreKeys()
+    if not keys then
+        return nil, nil
+    end
+    local cache = PE_GIL_CACHE
+    if not cache.sorted then
+        table.sort(cache.names, function(a, b) return string.lower(a) < string.lower(b) end)
+        cache.sorted = true
+    end
+    return keys, cache.names
+end
+
+-- On Global Ignore List's player ignores, when "Use Global Ignore List" is ticked
+function PEIsOnGlobalIgnoreList(name)
+    if not (ProEnchantersOptions and ProEnchantersOptions["UseGlobalIgnoreList"] == true) then
+        return false
+    end
+    local keys = PEGetGlobalIgnoreKeys()
+    return keys ~= nil and keys[PEIgnoreKey(name)] == true
+end
+
+-- Ignored for invites: on our own list, or on Global Ignore List's (when used).
+-- The second value says where: "pe" or "gil".
+function PEIsIgnoredPlayer(name)
+    if PEIsOnOwnIgnoreList(name) then
+        return true, "pe"
+    end
+    if PEIsOnGlobalIgnoreList(name) then
+        return true, "gil"
+    end
+    return false
+end
+
+-- Returns true when the name was added (false: empty, or already on our list)
+function PEAddIgnoredPlayer(name)
+    if type(name) ~= "string" then
+        return false
+    end
+    name = string.match(name, "^%s*(.-)%s*$") or ""
+    if name == "" or PEIsOnOwnIgnoreList(name) then
+        return false
+    end
+    if type(ProEnchantersOptions.ignoredplayers) ~= "table" then
+        ProEnchantersOptions.ignoredplayers = {}
+    end
+    table.insert(ProEnchantersOptions.ignoredplayers, name)
+    return true
+end
+
+function PERemoveIgnoredPlayer(name)
+    local key = PEIgnoreKey(name)
+    local list = ProEnchantersOptions and ProEnchantersOptions.ignoredplayers
+    if key == "" or type(list) ~= "table" then
+        return
+    end
+    for i = #list, 1, -1 do
+        if PEIgnoreKey(list[i]) == key then
+            table.remove(list, i)
+        end
+    end
+end
+
+-- Text for the Ignored Players box: "Name One, Name Two"
+function SetIgnoredPlayersEditBox()
+    local names = {}
+    for _, name in ipairs((ProEnchantersOptions and ProEnchantersOptions.ignoredplayers) or {}) do
+        if name ~= "" then
+            table.insert(names, name)
+        end
+    end
+    return table.concat(names, ", ")
+end
+
+-- The Ignored Players box -> the saved list (an empty box ignores nobody)
+function PESetIgnoredPlayersFromText(text)
+    ProEnchantersOptions.ignoredplayers = {}
+    for name in tostring(text or ""):gmatch("[^,]+") do
+        PEAddIgnoredPlayer(name)
+    end
+end
+
+-- Redraw the Filtered Words and Ignored Players boxes after the lists changed somewhere else
+function PERefreshIgnoreBoxes()
+    if ProEnchantersTriggersFrame and ProEnchantersTriggersFrame.FilteredWords then
+        ProEnchantersTriggersFrame.FilteredWords:SetText(SetFilteredEditBox())
+    end
+    if ProEnchantersIgnoredPlayersFrame and ProEnchantersIgnoredPlayersFrame.IgnoredPlayers then
+        ProEnchantersIgnoredPlayersFrame.IgnoredPlayers:SetText(SetIgnoredPlayersEditBox())
+    end
+    if PEUpdateGlobalIgnoreText then
+        PEUpdateGlobalIgnoreText()
+    end
+end
+
+-- "Make temp ignores permanent" (Ignored Players window): the right-click menu, popup Ignore button
+-- and /peignore then add to the Ignored Players list for good instead of until the next login
+function PEIgnoresArePermanent()
+    return ProEnchantersOptions ~= nil and ProEnchantersOptions["PermanentIgnores"] == true
+end
+
+-- For messages: "temp ignore list" or "Ignored Players list"
+function PEIgnoreListWord()
+    return PEIgnoresArePermanent() and "Ignored Players list" or "temp ignore list"
+end
+
+-- Before 14.0, a filter word starting with a capital letter was a player name. Those names move to
+-- Ignored Players once, on the first load of this version. All-capital words ("LFG", "WTS") and words
+-- with filter symbols ([ ] * ^ $ % { }) stay filters: they were never matched as names anyway.
+function PELooksLikeOldFilterName(word)
+    if type(word) ~= "string" or not string.find(word, "^%u") then
+        return false
+    end
+    if string.find(word, "[%[%]%*%^%$%%{}]") then
+        return false
+    end
+    return string.find(word, "%l") ~= nil
+end
+
+function PEMoveNamesFromFilters()
+    local filters = ProEnchantersOptions.filteredwords
+    if type(filters) ~= "table" then
+        return 0
+    end
+    local tempIgnored = {}
+    for _, name in ipairs(ProEnchantersOptions.tempignore or {}) do
+        tempIgnored[PEIgnoreKey(name)] = true
+    end
+    local kept, moved = {}, {}
+    local removedAny = false
+    for _, word in ipairs(filters) do
+        if PELooksLikeOldFilterName(word) then
+            removedAny = true
+            -- temp ignores are cleared on every load anyway, they do not become permanent
+            if not tempIgnored[PEIgnoreKey(word)] and PEAddIgnoredPlayer(word) then
+                table.insert(moved, word)
+            end
+        else
+            table.insert(kept, word)
+        end
+    end
+    if removedAny then
+        if #kept == 0 then
+            -- the list only held names: keep it from refilling with the default filters
+            table.insert(kept, "potential customer filters disabled - remove this sentence and add a word to re-enable")
+        end
+        ProEnchantersOptions.filteredwords = kept
+    end
+    if #moved > 0 then
+        print("|cFF800080ProEnchanters|r: moved " .. #moved .. " player name" .. (#moved == 1 and "" or "s") ..
+            " from your Filtered Words to the new Ignored Players list (Settings > Invites): " ..
+            table.concat(moved, ", "))
+    end
+    return #moved
+end
+
+-- Filters are compared with the message in lower case, so "LFG" or "Wts" in the Filtered Words box work
+-- the same as "lfg" / "wts". Pattern codes like %S or %W stay as typed.
+function PELowerFilterWord(word)
+    return (string.gsub(word, "(%%?)(%a)", function(escape, letter)
+        if escape ~= "" then
+            return escape .. letter
+        end
+        return string.lower(letter)
+    end))
+end
+
+-- Chat links down to the words the player sees, so triggers and filters check what is on screen:
+--   "lf|cff71d5ff|Hspell:13898|h[Enchant Weapon - Fiery Weapon]|h|r"  ->  "lf Enchant Weapon - Fiery Weapon"
+-- Profession links ([Enchanting] from another enchanter's ad) are dropped entirely.
+-- Colour codes (|cffxxxxxx, |cnIQ3:, |r) and icons (|T...|t) go, each link keeps only its text without the
+-- [ ], with a space before and after it only where there is not one already (start/end of the message,
+-- or a space typed next to the link). Messages without links come back exactly as they were.
+-- A profession book link: "|Htrade:...|h[Enchanting]|h", or any link shown as just "[Enchanting]"
+-- (in the client's language too)
+function PEIsProfessionLink(linkData, shown)
+    if type(linkData) == "string" and string.find(linkData, "^trade:") then
+        return true
+    end
+    local lowered = string.lower(tostring(shown or ""))
+    if lowered == "enchanting" then
+        return true
+    end
+    local localName = PEenchantingLocales and PEenchantingLocales["Enchanting"]
+        and PEenchantingLocales["Enchanting"][LocalLanguage or "English"]
+    return type(localName) == "string" and lowered == string.lower(localName)
+end
+
+function PEStripChatLinks(msg)
+    if type(msg) ~= "string" or not string.find(msg, "|", 1, true) then
+        return msg
+    end
+    local text = msg
+    text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+    text = string.gsub(text, "|cn[^:|]*:", "")
+    text = string.gsub(text, "|r", "")
+    text = string.gsub(text, "|T.-|t", "\1")
+    text = string.gsub(text, "|H(.-)|h(.-)|h", function(linkData, shown)
+        shown = string.match(shown, "^%[(.*)%]$") or shown
+        -- profession links ("[Enchanting]" from another enchanter advertising) are not customer words
+        if PEIsProfessionLink(linkData, shown) then
+            return "\1"
+        end
+        return "\1" .. shown .. "\1"
+    end)
+    -- the added spaces: none at the very start/end, none next to a space already there
+    text = string.gsub(text, "^\1+", "")
+    text = string.gsub(text, "\1+$", "")
+    text = string.gsub(text, "(%s)\1+", "%1")
+    text = string.gsub(text, "\1+(%s)", "%1")
+    text = string.gsub(text, "\1+", " ")
+    return text
+end
+
+-- ============================================================================
+-- Experimental filters (Triggers and Filters window, both off by default)
+--   * "Filter requests that are likely from other cities": phrases naming the other major cities of your
+--     faction ("in uc", "lf tb", "undercity"), based on the last major city you were in
+--   * "Filter requests from enchants I do not have learned": phrases for enchants that are not synced on
+--     this character ("crusader", "lesser agility cloak", "cloak 3 agi"), only those that cannot also
+--     describe an enchant you DO have
+-- They are worked out when needed and never saved into your Filtered Words, so turning an option off
+-- takes away only these. Matching is on whole words, after links and punctuation are taken out.
+-- ============================================================================
+
+-- "Lf [Enchant Cloak - Lesser Agility]!!" -> " lf enchant cloak lesser agility "
+function PEPhraseNormalize(text)
+    text = string.lower(PEStripChatLinks(tostring(text or "")))
+    text = string.gsub(text, "'", "")
+    text = string.gsub(text, "[%p%s]+", " ")
+    return " " .. strtrim(text) .. " "
+end
+
+local function PEPhraseKey(text)
+    return strtrim(PEPhraseNormalize(text))
+end
+
+PE_EXP_CITIES = {
+    { key = "orgrimmar", name = "Orgrimmar", faction = "Horde", maps = { 1454 },
+      abbrevs = { "org" }, full = { "orgrimmar", "orgrimar" } },
+    { key = "undercity", name = "Undercity", faction = "Horde", maps = { 1458 },
+      abbrevs = { "uc" }, full = { "undercity", "under city" } },
+    { key = "thunderbluff", name = "Thunder Bluff", faction = "Horde", maps = { 1456 },
+      abbrevs = { "tb" }, full = { "thunder bluff", "thunderbluff" } },
+    { key = "stormwind", name = "Stormwind", faction = "Alliance", maps = { 1453 },
+      abbrevs = { "sw" }, full = { "stormwind", "storm wind", "stormwind city" } },
+    { key = "ironforge", name = "Ironforge", faction = "Alliance", maps = { 1455 },
+      -- "if" is an everyday word: only the combinations that cannot be read another way
+      abbrevs = { "if" }, safeOnly = true, full = { "ironforge", "iron forge" } },
+    { key = "darnassus", name = "Darnassus", faction = "Alliance", maps = { 1457 },
+      abbrevs = { "darn" }, full = { "darnassus", "darnasus" } },
+}
+
+-- The phrases that point at one city
+function PECityPhrases(city)
+    local list = {}
+    for _, word in ipairs(city.full) do
+        table.insert(list, word)
+    end
+    for _, abbrev in ipairs(city.abbrevs) do
+        local forms = city.safeOnly and { "in %s", "%s ench", "%s enchanter", "%s enchant" }
+            or { "in %s", "lf %s", "%s ench", "%s enchanter", "%s enchant", "ench %s", "enchanter %s" }
+        for _, form in ipairs(forms) do
+            table.insert(list, string.format(form, abbrev))
+        end
+    end
+    return list
+end
+
+-- The major city you are standing in, nil outside them
+function PEGetCurrentMajorCity()
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if mapID then
+        for _, city in ipairs(PE_EXP_CITIES) do
+            for _, id in ipairs(city.maps) do
+                if id == mapID then
+                    return city
+                end
+            end
+        end
+    end
+    -- by name too (English clients), in case the map numbers differ
+    local zone = string.lower((GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or "")
+    for _, city in ipairs(PE_EXP_CITIES) do
+        for _, word in ipairs(city.full) do
+            if zone == word then
+                return city
+            end
+        end
+    end
+    return nil
+end
+
+local function PECityByKey(key)
+    for _, city in ipairs(PE_EXP_CITIES) do
+        if city.key == key then
+            return city
+        end
+    end
+end
+
+-- The other cities of your faction, based on the last major city you were in (nil before you have been in one)
+function PEOtherCities()
+    local here = ProEnchantersCharOptions and PECityByKey(ProEnchantersCharOptions["LastMajorCity"])
+    if not here then
+        return nil, nil
+    end
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local others = {}
+    for _, city in ipairs(PE_EXP_CITIES) do
+        if city ~= here and (faction == nil or city.faction == faction) then
+            table.insert(others, city)
+        end
+    end
+    return here, others
+end
+
+-- ---- enchants you have not learned ----
+
+local PE_EXP_SLOT_WORDS = {
+    ["Bracer"] = { "bracer", "bracers", "wrist" },
+    ["Boots"] = { "boots", "boot", "feet" },
+    ["Chest"] = { "chest" },
+    ["Cloak"] = { "cloak", "back" },
+    ["Gloves"] = { "gloves", "glove", "hands" },
+    ["Shield"] = { "shield" },
+    ["Weapon"] = { "weapon", "wep", "1h" },
+    ["2H Weapon"] = { "2h", "2h weapon", "two hand" },
+    ["Off-Hand"] = { "offhand", "off hand" },
+    ["Necklace"] = { "necklace", "neck" },
+}
+local PE_EXP_STAT_WORDS = {
+    agi = { "agi", "agility" }, str = { "str", "strength" }, stam = { "stam", "stamina" },
+    int = { "int", "intellect" }, spirit = { "spirit", "spi" }, ["all stats"] = { "all stats", "stats" },
+    def = { "def", "defense" }, armor = { "armor" }, dmg = { "dmg", "damage" },
+    ["spell power"] = { "spell power" }, ["spell dmg"] = { "spell dmg", "spell damage" },
+}
+-- names that are only a stat ("Lesser Agility") never stand alone; neither do everyday words
+local PE_EXP_NOT_ALONE = {
+    agility = true, strength = true, stamina = true, intellect = true, spirit = true, stats = true,
+    deflection = true, deflect = true, defense = true, protection = true, striking = true, impact = true,
+    resistance = true, regeneration = true, speed = true, haste = true, threat = true, dodge = true,
+    block = true, stealth = true, recovery = true, insight = true, revelation = true, wisdom = true,
+    absorption = true, power = true,
+}
+
+-- Every phrase a request for this enchant could use
+function PEEnchantPhrases(key)
+    local info = CombinedEnchants and CombinedEnchants[key]
+    if not info or type(info.name) ~= "string" then
+        return {}, {}
+    end
+    local slot, short = string.match(info.name, "^Enchant (.-) %- (.+)$")
+    if not slot then
+        return {}, {}
+    end
+    local slotWords = PE_EXP_SLOT_WORDS[slot] or { string.lower(slot) }
+    local name = PEPhraseKey(short)
+    local names = { name }
+    local withoutWeapon = string.match(name, "^(.+) weapon$")
+    if withoutWeapon then
+        table.insert(names, withoutWeapon) -- "fiery weapon" -> "fiery"
+    end
+    if name == "winters might" then
+        table.insert(names, "winter might")
+    elseif name == "lifestealing" then
+        table.insert(names, "lifesteal")
+    end
+    local phrases, alone = {}, {}
+    for _, n in ipairs(names) do
+        for _, w in ipairs(slotWords) do
+            -- not "weapon fiery weapon": the slot word is already in the name
+            if not string.find(" " .. n .. " ", " " .. w .. " ", 1, true) then
+                table.insert(phrases, w .. " " .. n)
+                table.insert(phrases, n .. " " .. w)
+            end
+        end
+        local lastWord = string.match(n, "(%S+)$")
+        if not PE_EXP_NOT_ALONE[lastWord] and #n >= 4 then
+            table.insert(alone, n)
+        end
+    end
+    -- single stat enchants: "cloak 3 agi", "3 agi cloak"
+    local value, stat = string.match(info.stats or "", "^%s*%(%+?(%d+)%%?%s+([^,%(%)]+)%)%s*$")
+    stat = stat and PEPhraseKey(stat)
+    -- one plain stat only ("+7 Agi", "+12 Fire Res"), not "+40 Fire Dmg On Melee Hit"
+    if value and select(2, string.gsub(stat, "%S+", "")) <= 2 then
+        local statWords = PE_EXP_STAT_WORDS[stat]
+        if not statWords then
+            statWords = { stat }
+            local element = string.match(stat, "^(%a+) res$")
+            if element then
+                statWords = { stat, element .. " resist", element .. " resistance" }
+            end
+        end
+        for _, w in ipairs(slotWords) do
+            for _, sw in ipairs(statWords) do
+                table.insert(phrases, w .. " " .. value .. " " .. sw)
+                table.insert(phrases, value .. " " .. sw .. " " .. w)
+            end
+        end
+    end
+    return phrases, alone
+end
+
+-- Shorter ways people name an enchant: its slot with the end of its name ("Superior Stamina" bracer ->
+-- "bracer stamina", "stamina bracer"). Such a request could mean any stamina bracer, so these only ever
+-- count as "might be this enchant", never as "surely this enchant".
+function PEEnchantLooseForms(key)
+    local info = CombinedEnchants and CombinedEnchants[key]
+    local slot, short = string.match(info and info.name or "", "^Enchant (.-) %- (.+)$")
+    if not slot then
+        return {}
+    end
+    local slotWords = PE_EXP_SLOT_WORDS[slot] or { string.lower(slot) }
+    local words = {}
+    for word in string.gmatch(PEPhraseKey(short), "%S+") do
+        table.insert(words, word)
+    end
+    local forms = {}
+    for i = 2, #words do
+        local tail = table.concat(words, " ", i)
+        for _, w in ipairs(slotWords) do
+            table.insert(forms, w .. " " .. tail)
+            table.insert(forms, tail .. " " .. w)
+        end
+    end
+    return forms
+end
+
+-- Every run of whole words inside a phrase: "greater agility gloves" -> "greater", "agility gloves", ...
+local function PEAddWordRuns(set, phrase)
+    local words = {}
+    for word in string.gmatch(phrase, "%S+") do
+        table.insert(words, word)
+    end
+    for i = 1, #words do
+        local run = words[i]
+        set[run] = true
+        for j = i + 1, #words do
+            run = run .. " " .. words[j]
+            set[run] = true
+        end
+    end
+end
+
+-- Learned = what the character actually knows, not the enchant buttons that are showing: on WoW Forever
+-- a learned recipe is a known spell (IsPlayerSpell, the same check the recipe sync uses), so a new player
+-- whose buttons all still show can filter the enchants they do not know yet. Clients without that check
+-- fall back to the synced enchant list.
+function PECanReadLearnedEnchants()
+    return WOW_PROJECT_ID == 18 and IsPlayerSpell ~= nil
+end
+
+function PEIsEnchantLearned(key)
+    local info = CombinedEnchants and CombinedEnchants[key]
+    if PECanReadLearnedEnchants() then
+        return info ~= nil and info.spell_id ~= nil and IsPlayerSpell(info.spell_id) == true
+    end
+    return not (ProEnchantersCharOptions and ProEnchantersCharOptions.filters
+        and ProEnchantersCharOptions.filters[key] == false)
+end
+
+-- Phrases for the enchants this character has not learned, each one checked against everything
+-- the learned enchants could be called. Returns the phrases and how many enchants they cover.
+function PEBuildUnlearnedPhrases()
+    local learned, unlearned = {}, {}
+    for key in pairs(CombinedEnchants or {}) do
+        if PEIsEnchantLearned(key) then
+            table.insert(learned, key)
+        else
+            table.insert(unlearned, key)
+        end
+    end
+    if #unlearned == 0 then
+        return {}, 0
+    end
+    -- what a request for something you CAN do might contain
+    local taken = {}
+    for _, key in ipairs(learned) do
+        local phrases, alone = PEEnchantPhrases(key)
+        for _, phrase in ipairs(phrases) do PEAddWordRuns(taken, phrase) end
+        for _, phrase in ipairs(alone) do PEAddWordRuns(taken, phrase) end
+        for _, phrase in ipairs(PEEnchantLooseForms(key)) do PEAddWordRuns(taken, phrase) end
+        local info = CombinedEnchants[key]
+        PEAddWordRuns(taken, PEPhraseKey(info.name))
+        PEAddWordRuns(taken, PEPhraseKey(info.stats or ""))
+    end
+    -- a name standing alone must not be part of any other enchant's name or stats either
+    local everyName = {}
+    for key, info in pairs(CombinedEnchants) do
+        local short = string.match(info.name or "", " %- (.+)$")
+        everyName[key] = " " .. PEPhraseKey(short or "") .. " " .. PEPhraseKey(info.stats or "") .. " "
+    end
+    local result, seen, covered = {}, {}, 0
+    table.sort(unlearned)
+    for _, key in ipairs(unlearned) do
+        local phrases, alone = PEEnchantPhrases(key)
+        local any = false
+        for _, phrase in ipairs(phrases) do
+            if not taken[phrase] and not seen[phrase] then
+                seen[phrase] = true
+                table.insert(result, phrase)
+                any = true
+            end
+        end
+        for _, phrase in ipairs(alone) do
+            local unique = not taken[phrase] and not seen[phrase]
+            if unique then
+                for otherKey, text in pairs(everyName) do
+                    if otherKey ~= key and string.find(text, " " .. phrase .. " ", 1, true) then
+                        unique = false
+                        break
+                    end
+                end
+            end
+            if unique then
+                seen[phrase] = true
+                table.insert(result, phrase)
+                any = true
+            end
+        end
+        if any then
+            covered = covered + 1
+        end
+    end
+    return result, covered
+end
+
+-- What is in use right now: { phrase -> "city"/"enchant" }, the longest phrase in words, and the lists
+-- for the window. Rebuilt when the options, the city or the synced enchants change.
+PE_EXP_CACHE = { signature = nil }
+
+local function PEExpSignature()
+    local parts = {}
+    local options = ProEnchantersOptions or {}
+    parts[1] = tostring(options["ExpCityFilters"] == true) .. tostring(options["ExpUnlearnedFilters"] == true)
+    parts[2] = tostring(ProEnchantersCharOptions and ProEnchantersCharOptions["LastMajorCity"])
+    parts[3] = tostring(UnitFactionGroup and UnitFactionGroup("player"))
+    if options["ExpUnlearnedFilters"] == true then
+        -- which enchants are unlearned right now (a recipe learned since changes this)
+        local off = {}
+        for key in pairs(CombinedEnchants or {}) do
+            if not PEIsEnchantLearned(key) then
+                table.insert(off, key)
+            end
+        end
+        table.sort(off)
+        parts[4] = table.concat(off, ",")
+    end
+    return table.concat(parts, "|")
+end
+
+function PEGetExperimentalFilters()
+    local now = GetTime and GetTime() or 0
+    local cache = PE_EXP_CACHE
+    if cache.signature and cache.checkedAt and now - cache.checkedAt < 5 then
+        return cache
+    end
+    cache.checkedAt = now
+    local signature = PEExpSignature()
+    if signature == cache.signature then
+        return cache
+    end
+    local lookup, maxWords = {}, 0
+    local cityList, enchantList, covered = {}, {}, 0
+    local options = ProEnchantersOptions or {}
+    local here, others
+    if options["ExpCityFilters"] == true then
+        here, others = PEOtherCities()
+        for _, city in ipairs(others or {}) do
+            for _, phrase in ipairs(PECityPhrases(city)) do
+                if not lookup[phrase] then
+                    lookup[phrase] = "city"
+                    table.insert(cityList, phrase)
+                end
+            end
+        end
+    end
+    if options["ExpUnlearnedFilters"] == true then
+        enchantList, covered = PEBuildUnlearnedPhrases()
+        for _, phrase in ipairs(enchantList) do
+            lookup[phrase] = lookup[phrase] or "enchant"
+        end
+    end
+    for phrase in pairs(lookup) do
+        local words = select(2, string.gsub(phrase, "%S+", ""))
+        if words > maxWords then
+            maxWords = words
+        end
+    end
+    cache.signature = signature
+    cache.lookup, cache.maxWords = lookup, maxWords
+    cache.here, cache.others = here, others
+    cache.cityList, cache.enchantList, cache.covered = cityList, enchantList, covered
+    return cache
+end
+
+-- The first phrase of lookup (phrase -> kind) found as whole words in msg, and its kind
+function PEPhraseLookupMatch(msg, lookup, maxWords)
+    if not lookup or not maxWords or maxWords == 0 then
+        return nil
+    end
+    local words = {}
+    for word in string.gmatch(PEPhraseNormalize(msg), "%S+") do
+        table.insert(words, word)
+    end
+    for i = 1, #words do
+        local run = words[i]
+        local kind = lookup[run]
+        if kind then
+            return run, kind
+        end
+        for j = i + 1, math.min(#words, i + maxWords - 1) do
+            run = run .. " " .. words[j]
+            kind = lookup[run]
+            if kind then
+                return run, kind
+            end
+        end
+    end
+    return nil
+end
+
+-- The experimental phrase found in a message (and "city"/"enchant"), or nil
+function PEExperimentalFilterMatch(msg)
+    local options = ProEnchantersOptions or {}
+    if options["ExpCityFilters"] ~= true and options["ExpUnlearnedFilters"] ~= true then
+        return nil
+    end
+    local cache = PEGetExperimentalFilters()
+    return PEPhraseLookupMatch(msg, cache.lookup, cache.maxWords)
+end
+
+-- ---- experimental triggers: enchants you HAVE learned ----
+-- The other way round from the filters: a phrase for a learned enchant is only used when it cannot be
+-- part of how someone would ask for an enchant you have NOT learned, so it only triggers when the request
+-- is surely for something you can do ("lf crusader", "lesser agility cloak", "bracer 9 stam").
+-- skip (optional): enchant keys left out of the result (they still count as learned, so they are not "taken")
+function PEBuildLearnedTriggerPhrases(skip)
+    local learned, unlearned = {}, {}
+    for key in pairs(CombinedEnchants or {}) do
+        if PEIsEnchantLearned(key) then
+            table.insert(learned, key)
+        else
+            table.insert(unlearned, key)
+        end
+    end
+    if #learned == 0 then
+        return {}, 0
+    end
+    -- what a request for something you CANNOT do might contain
+    local taken = {}
+    for _, key in ipairs(unlearned) do
+        local phrases, alone = PEEnchantPhrases(key)
+        for _, phrase in ipairs(phrases) do PEAddWordRuns(taken, phrase) end
+        for _, phrase in ipairs(alone) do PEAddWordRuns(taken, phrase) end
+        for _, phrase in ipairs(PEEnchantLooseForms(key)) do PEAddWordRuns(taken, phrase) end
+        local info = CombinedEnchants[key]
+        PEAddWordRuns(taken, PEPhraseKey(info.name))
+        PEAddWordRuns(taken, PEPhraseKey(info.stats or ""))
+    end
+    local result, seen, covered = {}, {}, 0
+    table.sort(learned)
+    for _, key in ipairs(learned) do
+        local phrases, alone = PEEnchantPhrases(key)
+        if skip and skip[key] then
+            phrases, alone = {}, {}
+        end
+        local any = false
+        for _, list in ipairs({ phrases, alone }) do
+            for _, phrase in ipairs(list) do
+                if not taken[phrase] and not seen[phrase] then
+                    seen[phrase] = true
+                    table.insert(result, phrase)
+                    any = true
+                end
+            end
+        end
+        if any then
+            covered = covered + 1
+        end
+    end
+    return result, covered
+end
+
+PE_EXT_CACHE = { signature = nil }
+
+function PEGetExperimentalTriggers()
+    local now = GetTime and GetTime() or 0
+    local cache = PE_EXT_CACHE
+    if cache.signature and cache.checkedAt and now - cache.checkedAt < 5 then
+        return cache
+    end
+    cache.checkedAt = now
+    local off = {}
+    for key in pairs(CombinedEnchants or {}) do
+        if not PEIsEnchantLearned(key) then
+            table.insert(off, key)
+        end
+    end
+    table.sort(off)
+    local signature = table.concat(off, ",")
+    if signature == cache.signature then
+        return cache
+    end
+    local list, covered = PEBuildLearnedTriggerPhrases()
+    local lookup, maxWords = {}, 0
+    for _, phrase in ipairs(list) do
+        lookup[phrase] = "learned"
+        local words = select(2, string.gsub(phrase, "%S+", ""))
+        if words > maxWords then
+            maxWords = words
+        end
+    end
+    cache.signature, cache.list, cache.covered, cache.lookup, cache.maxWords = signature, list, covered, lookup, maxWords
+    return cache
+end
+
+function PEExperimentalTriggerMatch(msg)
+    if not (ProEnchantersOptions and ProEnchantersOptions["ExpLearnedTriggers"] == true) then
+        return nil
+    end
+    local cache = PEGetExperimentalTriggers()
+    return PEPhraseLookupMatch(msg, cache.lookup, cache.maxWords)
+end
+
+-- Your trigger words, plus one entry for the experimental triggers when that option is on
+-- (checked last, by PEMsgCheck, after your own words)
+PE_EXP_TRIGGER_WORD = "experimental learned enchant triggers"
+-- ---------------------------------------------------------------------------
+-- Enchant Specific Triggers (Triggers and Filters > Enchant Specific Triggers)
+--
+-- Rows in ProEnchantersOptions.enchantTriggers:
+--   { enchant = "ENCH...", message = "Hey CUSTOMER, I have ENCHANT ready to go, sending an invite now",
+--     triggers = { "fiery", "firey weap" } }
+-- They are checked before the Trigger Words and the experimental triggers. When one matches:
+--   * the customer is whispered the row's message instead of the Auto Invite Msg
+--     (CUSTOMER = their name, ENCHANT = the enchant's spell link), with auto invite and with the pop up;
+--   * the enchant is added to the requested enchants of their work order when it opens.
+-- Only rows for enchants this character has learned are used.
+-- ---------------------------------------------------------------------------
+PE_SPECIFIC_TRIGGER_WORD = "enchant specific triggers"
+PE_SPECIFIC_DEFAULT_MSG = "Hey CUSTOMER, I have ENCHANT ready to go, sending an invite now"
+PE_SPECIFIC_PENDING_SECONDS = 900 -- a matched request is remembered for 15 minutes (or until its work order opens)
+PE_SPECIFIC_PENDING = {}
+
+function PEGetEnchantTriggers()
+    if not ProEnchantersOptions then
+        return {}
+    end
+    if type(ProEnchantersOptions.enchantTriggers) ~= "table" then
+        ProEnchantersOptions.enchantTriggers = {}
+    end
+    return ProEnchantersOptions.enchantTriggers
+end
+
+-- "fiery, Firey Weap" -> { "fiery", "firey weap" } (lower case the same way as the other word lists)
+function PEParseEnchantTriggerWords(text)
+    local words = {}
+    for word in string.gmatch(text or "", "[^,]+") do
+        word = word:match("^%s*(.-)%s*$")
+        if word ~= "" then
+            table.insert(words, PELowerFilterWord(word))
+        end
+    end
+    return words
+end
+
+function PEHasEnchantTriggers()
+    if not ProEnchantersOptions then
+        return false
+    end
+    if type(ProEnchantersOptions.enchantTriggers) == "table" then
+        for _, row in ipairs(ProEnchantersOptions.enchantTriggers) do
+            if row.enchant and type(row.triggers) == "table" and #row.triggers > 0 then
+                return true
+            end
+        end
+    end
+    if PEFavoriteTriggersOn() then
+        return PEGetFavoriteTriggers().maxWords > 0
+    end
+    return false
+end
+
+-- ---------------------------------------------------------------------------
+-- Generated Enchant Specific Triggers for favorite enchants
+-- ("Experimental: Build specific triggers list for favorite enchants", off by default)
+--
+-- Every favorite this character has learned gets a line with the default message and the phrases that
+-- can only mean that one enchant (no other enchant, learned or not, has the same words in its name,
+-- stats or short forms). Your own lines are never changed: a favorite with a line of yours uses yours.
+-- Worked out from the current favorites, not saved; checked after your own lines.
+-- ---------------------------------------------------------------------------
+PE_FAV_TRIGGER_CACHE = { signature = nil }
+PE_ENCHANT_RUN_OWNERS = nil
+
+function PEFavoriteTriggersOn()
+    return ProEnchantersOptions ~= nil and ProEnchantersOptions["ExpFavoriteTriggers"] == true
+end
+
+-- How many enchants each run of words could mean (the enchant list does not change, so worked out once)
+function PEGetEnchantRunOwners()
+    if PE_ENCHANT_RUN_OWNERS then
+        return PE_ENCHANT_RUN_OWNERS
+    end
+    local owners = {}
+    for key, info in pairs(CombinedEnchants or {}) do
+        local runs = {}
+        local phrases, alone = PEEnchantPhrases(key)
+        for _, phrase in ipairs(phrases) do PEAddWordRuns(runs, phrase) end
+        for _, phrase in ipairs(alone) do PEAddWordRuns(runs, phrase) end
+        for _, phrase in ipairs(PEEnchantLooseForms(key)) do PEAddWordRuns(runs, phrase) end
+        PEAddWordRuns(runs, PEPhraseKey(info.name or ""))
+        PEAddWordRuns(runs, PEPhraseKey(info.stats or ""))
+        for run in pairs(runs) do
+            owners[run] = (owners[run] or 0) + 1
+        end
+    end
+    PE_ENCHANT_RUN_OWNERS = owners
+    return owners
+end
+
+-- Favorites this character has learned, by name
+function PEGetLearnedFavoriteKeys()
+    local keys = {}
+    for key, isFavorite in pairs((ProEnchantersOptions and ProEnchantersOptions.favorites) or {}) do
+        if isFavorite == true and CombinedEnchants and CombinedEnchants[key] and PEIsEnchantLearned(key) then
+            keys[#keys + 1] = key
+        end
+    end
+    table.sort(keys, function(a, b)
+        return CombinedEnchants[a].name < CombinedEnchants[b].name
+    end)
+    return keys
+end
+
+-- cache.rows: one per learned favorite without a line of yours ({ enchant, message, triggers, generated = true })
+-- cache.own: learned favorites that use your own line instead
+function PEGetFavoriteTriggers()
+    local now = GetTime and GetTime() or 0
+    local cache = PE_FAV_TRIGGER_CACHE
+    if cache.signature and cache.checkedAt and now - cache.checkedAt < 5 then
+        return cache
+    end
+    cache.checkedAt = now
+    local favorites = PEGetLearnedFavoriteKeys()
+    local own = {}
+    for _, row in ipairs(PEGetEnchantTriggers()) do
+        if row.enchant then
+            own[row.enchant] = true
+        end
+    end
+    local parts = {}
+    for _, key in ipairs(favorites) do
+        parts[#parts + 1] = key .. (own[key] and "*" or "")
+    end
+    local signature = table.concat(parts, ",")
+    if signature == cache.signature then
+        return cache
+    end
+    local owners = PEGetEnchantRunOwners()
+    local rows, ownKeys, lookup, maxWords = {}, {}, {}, 0
+    for _, key in ipairs(favorites) do
+        if own[key] then
+            ownKeys[#ownKeys + 1] = key
+        else
+            local phrases, alone = PEEnchantPhrases(key)
+            local words, seen = {}, {}
+            for _, list in ipairs({ alone, phrases }) do
+                for _, phrase in ipairs(list) do
+                    if owners[phrase] == 1 and not seen[phrase] then
+                        seen[phrase] = true
+                        words[#words + 1] = phrase
+                    end
+                end
+            end
+            local row = { enchant = key, message = PE_SPECIFIC_DEFAULT_MSG, triggers = words, generated = true }
+            rows[#rows + 1] = row
+            for _, phrase in ipairs(words) do
+                lookup[phrase] = row
+                local count = select(2, string.gsub(phrase, "%S+", ""))
+                if count > maxWords then
+                    maxWords = count
+                end
+            end
+        end
+    end
+    cache.signature, cache.rows, cache.own, cache.lookup, cache.maxWords = signature, rows, ownKeys, lookup, maxWords
+    return cache
+end
+
+local function PESpecificNameKey(name)
+    name = string.lower(name or "")
+    name = string.gsub(name, "^enchant ", "")
+    return name
+end
+
+-- Typed text -> enchant key: the full name in any letter case, with or without "Enchant " in front.
+-- When two enchants share a name, the learned one wins.
+function PEFindEnchantKeyByName(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local want = PESpecificNameKey(text:match("^%s*(.-)%s*$"))
+    if want == "" then
+        return nil
+    end
+    local found
+    for key, info in pairs(CombinedEnchants or {}) do
+        if PESpecificNameKey(info.name) == want then
+            if PEIsEnchantLearned(key) then
+                return key
+            end
+            found = found or key
+        end
+    end
+    return found
+end
+
+-- Learned enchants whose name or stats contain every typed word, by name. For the search list.
+function PESearchLearnedEnchants(text, limit)
+    local words = {}
+    for word in string.gmatch(string.lower(text or ""), "%S+") do
+        words[#words + 1] = word
+    end
+    local results = {}
+    for key, info in pairs(CombinedEnchants or {}) do
+        if info.name and PEIsEnchantLearned(key) then
+            local haystack = string.lower(info.name .. " " .. (info.stats or ""))
+            local ok = true
+            for _, word in ipairs(words) do
+                if not string.find(haystack, word, 1, true) then
+                    ok = false
+                    break
+                end
+            end
+            if ok then
+                results[#results + 1] = key
+            end
+        end
+    end
+    table.sort(results, function(a, b)
+        return CombinedEnchants[a].name < CombinedEnchants[b].name
+    end)
+    if limit then
+        for i = #results, limit + 1, -1 do
+            results[i] = nil
+        end
+    end
+    return results
+end
+
+-- The row whose trigger word is found in msg (same rules as the Trigger Words). When words from
+-- several rows are found the longest word wins ("crusader weapon" before "weapon"). Your own lines
+-- first; only when none matches, the lines generated for your favorites (when that option is on).
+function PEMatchEnchantTrigger(msg, author2)
+    if not PEHasEnchantTriggers() or type(msg) ~= "string" then
+        return nil
+    end
+    local best, bestWord
+    for _, row in ipairs(PEGetEnchantTriggers()) do
+        if row.enchant and CombinedEnchants and CombinedEnchants[row.enchant] and PEIsEnchantLearned(row.enchant) then
+            for _, word in ipairs(row.triggers or {}) do
+                if word ~= "" and word ~= PE_SPECIFIC_TRIGGER_WORD and (not bestWord or #word > #bestWord) then
+                    if PEMsgCheck(msg, author2 or "", word) == "passed" then
+                        best, bestWord = row, word
+                    end
+                end
+            end
+        end
+    end
+    -- none of your own lines: the lines generated for your favorites
+    if not best and PEFavoriteTriggersOn() then
+        local cache = PEGetFavoriteTriggers()
+        local phrase, row = PEPhraseLookupMatch(msg, cache.lookup, cache.maxWords)
+        if phrase and type(row) == "table" then
+            return row, phrase
+        end
+    end
+    return best, bestWord
+end
+
+-- What a matched customer is waiting for, by name without realm
+function PESetSpecificPending(name, row)
+    local key = PEIgnoreKey(name)
+    if key == "" then
+        return
+    end
+    if row and row.enchant then
+        PE_SPECIFIC_PENDING[key] = { enchant = row.enchant, message = row.message, at = GetTime() }
+    else
+        PE_SPECIFIC_PENDING[key] = nil
+    end
+end
+
+function PEGetSpecificPending(name)
+    local key = PEIgnoreKey(name)
+    local pending = PE_SPECIFIC_PENDING[key]
+    if pending and GetTime() - (pending.at or 0) > PE_SPECIFIC_PENDING_SECONDS then
+        PE_SPECIFIC_PENDING[key] = nil
+        return nil
+    end
+    return pending
+end
+
+-- The row's message with CUSTOMER and ENCHANT filled in
+function PEFillEnchantTriggerMessage(template, shownName, enchantKey)
+    if not template or template == "" then
+        template = PE_SPECIFIC_DEFAULT_MSG
+    end
+    local text = string.gsub(template, "CUSTOMER", (string.gsub(tostring(shownName or ""), "%%", "%%%%")))
+    local link = PEGetEnchantLink(enchantKey)
+    text = string.gsub(text, "ENCHANT%f[^%u]", (string.gsub(tostring(link), "%%", "%%%%")))
+    return text
+end
+
+-- The whisper a customer gets when invited: their enchant's message when they asked through an
+-- Enchant Specific Trigger, otherwise the Auto Invite Msg. shownName is what CUSTOMER becomes.
+function PEInviteMessageFor(name, shownName)
+    shownName = shownName or name
+    local pending = PEGetSpecificPending(name)
+    if pending then
+        return PEFillEnchantTriggerMessage(pending.message, shownName, pending.enchant)
+    end
+    return (string.gsub(AutoInviteMsg or "", "CUSTOMER", (string.gsub(tostring(shownName or ""), "%%", "%%%%"))))
+end
+
+-- Adds the waiting enchant to the customer's open work order (once). Without an open work order the
+-- request keeps waiting; CreateCusWorkOrder calls this when it opens one (or finds one already open).
+function PEApplySpecificPending(customerName)
+    if not customerName then
+        return
+    end
+    local pending = PEGetSpecificPending(customerName)
+    if not pending then
+        return
+    end
+    local key = pending.enchant
+    if not (CombinedEnchants and CombinedEnchants[key]) then
+        PE_SPECIFIC_PENDING[PEIgnoreKey(customerName)] = nil
+        return
+    end
+    if pending.applied then
+        return
+    end
+    local wanted = PEIgnoreKey(customerName)
+    for _, frameInfo in pairs(ProEnchantersWorkOrderFrames or {}) do
+        local woName = frameInfo.Frame and frameInfo.Frame.customerName
+        if not frameInfo.Completed and woName and PEIgnoreKey(woName) == wanted then
+            -- kept (marked applied) so the invite whisper that may still be on its way uses this enchant's message
+            pending.applied = true
+            for _, enchantID in ipairs(frameInfo.Enchants or {}) do
+                if enchantID == key then
+                    return
+                end
+            end
+            AddRequestedEnchant(woName, key)
+            return true
+        end
+    end
+end
+
+-- Trigger word lists for the trade/LFG/... loops: the Enchant Specific Triggers first (when there are
+-- any), then your own Trigger Words, then the experimental triggers when that option is on.
+-- PEMsgCheck turns the two placeholder words into those checks.
+function PEGetTriggerWordList()
+    local words = ProEnchantersOptions and ProEnchantersOptions.triggerwords or {}
+    local specific = PEHasEnchantTriggers()
+    local experimental = ProEnchantersOptions and ProEnchantersOptions["ExpLearnedTriggers"] == true
+    if not specific and not experimental then
+        return words
+    end
+    local list = {}
+    if specific then
+        list[1] = PE_SPECIFIC_TRIGGER_WORD
+    end
+    for _, word in ipairs(words) do
+        list[#list + 1] = word
+    end
+    if experimental then
+        list[#list + 1] = PE_EXP_TRIGGER_WORD
+    end
+    return list
+end
+
+-- Arriving in a major city: remember it, and warn about your own filters that would now
+-- filter customers asking for the city you are in
+PE_EXP_WARNED = {}
+function PEUpdateCurrentCity()
+    if not ProEnchantersCharOptions then
+        return
+    end
+    local city = PEGetCurrentMajorCity()
+    if not city then
+        return
+    end
+    local changed = ProEnchantersCharOptions["LastMajorCity"] ~= city.key
+    ProEnchantersCharOptions["LastMajorCity"] = city.key
+    if PEUpdateExperimentalText then
+        PEUpdateExperimentalText()
+    end
+    if not (ProEnchantersOptions and ProEnchantersOptions["ExpCityFilters"] == true) then
+        return
+    end
+    if PE_EXP_WARNED[city.key] and not changed then
+        return
+    end
+    PE_EXP_WARNED[city.key] = true
+    local hits, seen = {}, {}
+    for _, phrase in ipairs(PECityPhrases(city)) do
+        local result, printout = PEfilterCheck("lf enchanter " .. phrase .. " pst", "", true)
+        if result == "filterfound" then
+            local word = string.match(printout or "", "^filter: (.-) found within")
+            word = word and strtrim((string.gsub(string.gsub(word, "|c%x%x%x%x%x%x%x%x", ""), "|r", "")))
+            if word and not seen[word] then
+                seen[word] = true
+                table.insert(hits, word)
+            end
+        end
+    end
+    if #hits > 0 then
+        print("|cFF800080ProEnchanters|r: you are in " .. city.name .. ", but your own Filtered Words may filter out customers here: " ..
+            table.concat(hits, ", "))
+    end
+end
+
+local peCityFrame = CreateFrame("Frame")
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+    pcall(peCityFrame.RegisterEvent, peCityFrame, event)
+end
+peCityFrame:SetScript("OnEvent", function()
+    PEUpdateCurrentCity()
+end)
+
+-- ownOnly: check only your own Filtered Words (used for the city warning above)
+function PEfilterCheck(msg, author2, ownOnly) -- Need to sort this
 
     local author = string.gsub(author2, "%-.*", "")
+    -- filters read the raw text, link codes included: "item" or "recipe" filters every item / recipe link
     local msg2 = string.lower(msg)
 	local finalcheck = "nofilter"
 	local printout = "Filter Check Passed"
@@ -40,10 +1252,20 @@ function PEfilterCheck(msg, author2) -- Need to sort this
 		LocalLanguage = "English"
 	end
 
-    -- Check for Filtered words within message - move this OUT OF the for loop and into it's own function maybe?
-    for _, word in pairs(ProEnchantersOptions.filteredwords) do
+    -- Ignored Players (and Global Ignore List when used): every message from them is skipped
+    local ignored, ignoredBy = PEIsIgnoredPlayer(author2)
+    if ignored then
+        printout = "Sender: " .. author2 .. " is on your " ..
+            (ignoredBy == "gil" and "Global Ignore List" or "Ignored Players list")
+        finalcheck = "senderfound"
+        return finalcheck, printout
+    end
 
-        local filteredWord = word
+    -- Check for Filtered words within message - move this OUT OF the for loop and into it's own function maybe?
+    -- one filter word; a word with an unfinished special character is skipped (see PEWarnBadWord)
+    local function checkFilterWord(word)
+
+        local filteredWord = PELowerFilterWord(word)
 
         if string.find(filteredWord, "%[.-%]") then
 
@@ -119,23 +1341,116 @@ function PEfilterCheck(msg, author2) -- Need to sort this
             end
 
         end
+    end
+    for _, word in pairs(ProEnchantersOptions.filteredwords) do
+        local ok, result, out = pcall(checkFilterWord, word)
+        if not ok then
+            PEWarnBadWord("filter", word)
+        elseif result then
+            return result, out
+        end
    end
 
-   -- Check for Usernames within message that are added to the filters - move this OUT OF the for loop and into it's own function maybe?
-   for _, word in pairs(ProEnchantersOptions.filteredwords) do
-       if word:match("^%u") then			
-           if word == author then
-               --print("name in filter list")
-               printout = "Sender: " .. author2 .. " name found in filter list, check 3 returning false"
-               finalcheck = "senderfound"
-               return finalcheck, printout
-           end
+   -- (player names used to be filter words starting with a capital letter, they are Ignored Players now)
+
+   -- Experimental filters (other cities, enchants you have not learned)
+   if not ownOnly then
+       local phrase, kind = PEExperimentalFilterMatch(msg)
+       if phrase then
+           printout = "generated filter (" .. (kind == "city" and "other city" or "not learned") .. "): " ..
+               RED .. phrase .. ColorClose .. " found within " .. LIGHTBLUE .. author2 .. ColorClose .. ": " .. msg2
+           finalcheck = "filterfound"
+           return finalcheck, printout
        end
    end
    return finalcheck, printout
 end
 
-function PEMsgCheck(msg, author2, tword) -- To be worked on
+-- Trigger, filter and Enchant Specific Trigger words are Lua patterns: a word with an unfinished special
+-- character ("fiery (weap", "[fiery", "lf ench%") would raise an error on every chat message. Such a word is
+-- skipped instead, with one chat warning per word per session.
+PE_BAD_WORD_WARNED = {}
+function PEWarnBadWord(kind, word)
+    local key = kind .. "|" .. tostring(word)
+    if PE_BAD_WORD_WARNED[key] then
+        return
+    end
+    PE_BAD_WORD_WARNED[key] = true
+    print("|cFF800080ProEnchanters|r: skipping the " .. kind .. " word \"" .. tostring(word) ..
+        "\": ( [ and % are special characters and this one is unfinished. Put a % in front of it to use it as plain text, like %( .")
+end
+
+-- true when the word cannot be used as a trigger or filter word (see above). Whether the game errors
+-- depends on the message, so the word itself is checked: a % at the very end, a [ without a ] after it,
+-- or ( and ) that do not pair up (a % in front of any of them makes it plain text).
+function PEIsBadTriggerWord(word)
+    if type(word) ~= "string" then
+        return false
+    end
+    local depth, i, n = 0, 1, #word
+    while i <= n do
+        local c = string.sub(word, i, i)
+        if c == "%" then
+            if i == n then
+                return true
+            end
+            i = i + 1
+        elseif c == "(" then
+            depth = depth + 1
+        elseif c == ")" then
+            depth = depth - 1
+            if depth < 0 then
+                return true
+            end
+        elseif c == "[" and not string.find(word, "]", i + 1, true) then
+            return true
+        end
+        i = i + 1
+    end
+    return depth ~= 0
+end
+
+-- Warns (once a session) about every unusable word in a list; for the windows when words are saved.
+-- Filter words without [ % ^ $ are compared as plain text (":)" is fine there), so only those are checked.
+function PEWarnBadWords(kind, words)
+    for _, word in ipairs(words or {}) do
+        local isPattern = kind ~= "filter" or string.find(word, "[%[%%%^%$]") ~= nil
+        if isPattern and PEIsBadTriggerWord(word) then
+            PEWarnBadWord(kind, word)
+        end
+    end
+end
+
+function PEMsgCheck(msg, author2, tword)
+    local ok, finalcheck, printout, tfound, breakloop = pcall(PEMsgCheckUnsafe, msg, author2, tword)
+    if ok then
+        return finalcheck, printout, tfound, breakloop
+    end
+    PEWarnBadWord("trigger", tword)
+    return "notrigger", "", "", false
+end
+
+function PEMsgCheckUnsafe(msg, author2, tword) -- To be worked on
+    -- the Enchant Specific Triggers, see PEGetTriggerWordList
+    if tword == PE_SPECIFIC_TRIGGER_WORD then
+        local row, word = PEMatchEnchantTrigger(msg, author2)
+        if row then
+            return "passed", "All checks passed, proceeding with invites/messages",
+                "enchant trigger: " .. GREEN .. word .. ColorClose .. " (" .. tostring(CombinedEnchants[row.enchant].name) ..
+                ") found within " .. LIGHTBLUE .. tostring(author2) .. ColorClose .. ": " .. string.lower(msg), true
+        end
+        return "notrigger", "", "", false
+    end
+    -- the experimental triggers (enchants you have learned), see PEGetTriggerWordList
+    if tword == PE_EXP_TRIGGER_WORD then
+        local phrase = PEExperimentalTriggerMatch(msg)
+        if phrase then
+            return "passed", "All checks passed, proceeding with invites/messages",
+                "generated trigger: " .. GREEN .. phrase .. ColorClose .. " found within " .. LIGHTBLUE ..
+                tostring(author2) .. ColorClose .. ": " .. string.lower(msg), true
+        end
+        return "notrigger", "", "", false
+    end
     --print("checking tword: " .. tword)
 
 	local check1 = false
@@ -143,7 +1458,7 @@ function PEMsgCheck(msg, author2, tword) -- To be worked on
 	local check3 = false
 	local check4 = false
     local author = string.gsub(author2, "%-.*", "")
-    local msg2 = string.lower(msg)
+    local msg2 = string.lower(PEStripChatLinks(msg)) -- links checked by their shown words
 	local finalcheck = "notrigger"
 	local printout = ""
     local tfound = ""
@@ -320,49 +1635,38 @@ end
 
 function PEPotentialCustomerInvite(author3, author2, msg, msgtype)
     --print("starting invite function for " .. author3 .. author2 .. msg)
-    if ProEnchantersCharOptions["WorkWhileClosed"] == true then
-        if ProEnchantersCharOptions["AutoInvite"] == true then
-            --AddonInvite = true
-            --if AddonInvite == true then
-                InviteUnitPEAddon(author2, msgtype)
-                PEPlayerInvited[author3] = msg
-                -- Add message to msg logs as well
-                PELogMsg(author3, msg, msgtype)
-            --end
-            if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
-                PESound(ProEnchantersOptions["PotentialCustomerSound"])
-            end
-            --PlaySound(SOUNDKIT.MAP_PING)
-        elseif ProEnchantersCharOptions["AutoInvite"] == false then
-            --StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
-            local index = PEAddToPopUpQueue("invite", author2, msg)
-            PEPopUpLoad(false, index)
-            PELogMsg(author3, msg, msgtype)
-            if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
-                PESound(ProEnchantersOptions["PotentialCustomerSound"])
-            end
+    if not (ProEnchantersCharOptions["WorkWhileClosed"] == true
+        or (author3 and ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible())) then
+        return
+    end
+    -- An Enchant Specific Trigger: their own message goes out with the invite, and the enchant goes on
+    -- their work order (right away when one is already open)
+    local specific = PEMatchEnchantTrigger(msg, author2)
+    if ProEnchantersCharOptions["AutoInvite"] == true then
+        if specific then
+            PESetSpecificPending(author2, specific)
+            PEApplySpecificPending(author2)
         end
-    elseif author3 and ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
-        if ProEnchantersCharOptions["AutoInvite"] == true then
-            --AddonInvite = true
-            --if AddonInvite == true then
-                InviteUnitPEAddon(author2, msgtype)
-                PEPlayerInvited[author3] = msg
-                -- Add message to msg logs as well
-                PELogMsg(author3, msg, msgtype)
-            --end
-            if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
-                PESound(ProEnchantersOptions["PotentialCustomerSound"])
-            end
-            --PlaySound(SOUNDKIT.MAP_PING)
-        elseif ProEnchantersCharOptions["AutoInvite"] == false then
-            --StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
-            local index = PEAddToPopUpQueue("invite", author2, msg)
-            PEPopUpLoad(false, index)
-            PELogMsg(author3, msg, msgtype)
-            if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
-                PESound(ProEnchantersOptions["PotentialCustomerSound"])
-            end
+        --AddonInvite = true
+        InviteUnitPEAddon(author2, msgtype)
+        PEPlayerInvited[author3] = msg
+        -- Add message to msg logs as well
+        PELogMsg(author3, msg, msgtype)
+        if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
+            PESound(ProEnchantersOptions["PotentialCustomerSound"])
+        end
+        --PlaySound(SOUNDKIT.MAP_PING)
+    elseif ProEnchantersCharOptions["AutoInvite"] == false then
+        --StaticPopup_Show("INVITE_PLAYER_POPUP", author3, msg).data = { author3, msg, author2 }
+        local index = PEAddToPopUpQueue("invite", author2, msg)
+        -- the pop up carries the enchant, so Invite sends its message (see PEPopupButtonHandler)
+        if specific and type(index) == "number" and ProEnchantersPopupLog[index] then
+            ProEnchantersPopupLog[index].specific = { enchant = specific.enchant, message = specific.message }
+        end
+        PEPopUpLoad(false, index)
+        PELogMsg(author3, msg, msgtype)
+        if ProEnchantersOptions["EnablePotentialCustomerSound"] == true then
+            PESound(ProEnchantersOptions["PotentialCustomerSound"])
         end
     end
 end
@@ -1940,6 +3244,54 @@ function PETradeWindowLayout()
     end
 end
 
+-- Trade window: is this enchant button one of the work order's requested enchants (the bottom group)?
+function PETradeIsRequested(key)
+    local frame = ProEnchantersTradeWindowFrame
+    local state = frame and frame.tradeState
+    for _, requestedKey in ipairs(state and state.requestedKeys or {}) do
+        if requestedKey == key then
+            return true
+        end
+    end
+    return false
+end
+
+-- Trade window: is it one of the other enchants (the group above the search box)?
+function PETradeIsOther(key)
+    local frame = ProEnchantersTradeWindowFrame
+    local state = frame and frame.tradeState
+    for _, otherKey in ipairs(state and state.otherKeys or {}) do
+        if otherKey == key then
+            return true
+        end
+    end
+    return false
+end
+
+-- Trade window right-click:
+--   a requested enchant: taken off the trade partner's work order (one at a time when asked for twice),
+--   it moves up to the other enchants. Handy when an Enchant Specific Trigger added one they no longer want.
+--   any other enchant: added to their work order, it moves down to the requested enchants.
+-- Returns "removed", "added" or nil.
+function PETradeToggleRequestedEnchant(key)
+    local requested = PETradeIsRequested(key)
+    if not requested and not PETradeIsOther(key) then
+        return nil
+    end
+    local target = PEGetUnitName("NPC")
+    if not target or target == "" then
+        return nil
+    end
+    target = string.lower(target)
+    if requested then
+        RemoveRequestedEnchant(target, key)
+    else
+        AddRequestedEnchant(target, key)
+    end
+    ProEnchantersUpdateTradeWindowButtons(target)
+    return requested and "removed" or "added"
+end
+
 function ProEnchantersUpdateTradeWindowButtons(customerName)
     -- Trade contents and inventory can change between refreshes. These caches
     -- intentionally live for this refresh only.
@@ -3109,18 +4461,37 @@ end
 
 -- Check for Recent Msg - timepassed is 10 seconds, GetTime is seconds.miliseconds (60.100)
 -- timepassed in seconds, add 10 seconds, compare current time in seconds
+-- Names are compared without case or realm ("Effin Sham", "effin sham" and "effin sham-Realm" are the same),
+-- the list is saved under the different spellings the invite messages use.
 function CheckRecentlyWhispered(name)
 
         if ProEnchantersOptions["recentwhisperscheck"] ~= true then
             return false
         end
 
+        local key = PEIgnoreKey(name)
+        if key == "" then
+            return false
+        end
         for playername, timesent in pairs(ProEnchantersOptions["recentwhispers"]) do
-            if ((name == playername) and (GetTime() < timesent+180)) then
+            if PEIgnoreKey(playername) == key and (GetTime() < timesent + 180) then
                 return true
             end
         end
     return false
+end
+
+-- You messaged this player yourself (e.g. shift+click linking an enchant and its mats): the addon's own
+-- invite whispers skip them for the next 3 minutes, like after an invite whisper
+function PEMarkRecentlyWhispered(name)
+    local key = PEIgnoreKey(name)
+    if key == "" or not ProEnchantersOptions then
+        return
+    end
+    if type(ProEnchantersOptions["recentwhispers"]) ~= "table" then
+        ProEnchantersOptions["recentwhispers"] = {}
+    end
+    ProEnchantersOptions["recentwhispers"][key] = GetTime()
 end
 
 -- Add counted whisper with current system time
@@ -3149,18 +4520,23 @@ end
 
 -- Temp Ignore Functions
 
+-- Temp ignores go on the Ignored Players list and come off it again on the next load
+-- (or /pe cleartempignores). A player who is already ignored for good is left as they are.
 function ClearTempIgnored(name)
-	for i, n in ipairs(ProEnchantersOptions.tempignore) do
-		if name == n then
-			table.remove(ProEnchantersOptions.tempignore, i)
-		end
-	end
-	for i, n in ipairs(ProEnchantersOptions.filteredwords) do
-		if name == n then
-			table.remove(ProEnchantersOptions.filteredwords, i)
-		end
-	end
-    ProEnchantersTriggersFrame.FilteredWords:SetText(SetFilteredEditBox())
+    local key = PEIgnoreKey(name)
+    local wasTemp = PEIgnoresArePermanent() -- permanent ignores: removing takes them off the list
+    if type(ProEnchantersOptions.tempignore) == "table" then
+        for i = #ProEnchantersOptions.tempignore, 1, -1 do
+            if PEIgnoreKey(ProEnchantersOptions.tempignore[i]) == key then
+                table.remove(ProEnchantersOptions.tempignore, i)
+                wasTemp = true
+            end
+        end
+    end
+    if wasTemp then
+        PERemoveIgnoredPlayer(name)
+    end
+    PERefreshIgnoreBoxes()
 end
 
 function ClearAllTempIgnored()
@@ -3171,26 +4547,21 @@ function ClearAllTempIgnored()
         for i = #ProEnchantersOptions.tempignore, 1, -1 do  -- Iterate backwards
             local name = ProEnchantersOptions.tempignore[i]
             if ProEnchantersOptions["DebugLevel"] == 6 then
-                print("index " .. i .. " Attempting to clear " .. name .. " from temp ignore and filtered words")
+                print("index " .. i .. " Attempting to clear " .. tostring(name) .. " from temp ignore and ignored players")
             end
-            for i2, n2 in pairs(ProEnchantersOptions.filteredwords) do
-                if name == n2 then
-                    if ProEnchantersOptions["DebugLevel"] == 6 then
-                        print("index " .. i2 .. " " .. name .. " found, removing from filtered words")
+            PERemoveIgnoredPlayer(name)
+            -- versions before 14.0 kept temp ignores in the filter words
+            if type(ProEnchantersOptions.filteredwords) == "table" then
+                for i2 = #ProEnchantersOptions.filteredwords, 1, -1 do
+                    if ProEnchantersOptions.filteredwords[i2] == name then
+                        table.remove(ProEnchantersOptions.filteredwords, i2)
                     end
-                    table.remove(ProEnchantersOptions.filteredwords, i2)
-                    if ProEnchantersOptions["DebugLevel"] == 6 then
-                        print("index " .. i .. " " .. name .. " found, removing from tempignore")
-                    end
-                    table.remove(ProEnchantersOptions.tempignore, i)
-                    --break -- Exit the inner loop after removal to avoid issues
                 end
             end
         end
     end
-    -- Clear any leftover entries (if not removed in the loop above)
     ProEnchantersOptions["tempignore"] = {}
-    ProEnchantersTriggersFrame.FilteredWords:SetText(SetFilteredEditBox())
+    PERefreshIgnoreBoxes()
 end
 
 
@@ -3198,15 +4569,22 @@ function AddToTempIgnored(name)
     if type(ProEnchantersOptions["tempignore"]) ~= "table" then
         ProEnchantersOptions["tempignore"] = {}
     end
-	table.insert(ProEnchantersOptions.filteredwords, name)
-	table.insert(ProEnchantersOptions.tempignore, name)
-    ProEnchantersTriggersFrame.FilteredWords:SetText(SetFilteredEditBox())
+    -- already on the Ignored Players list (for good, or temp ignored already): nothing to do
+    if PEAddIgnoredPlayer(name) and not PEIgnoresArePermanent() then
+        table.insert(ProEnchantersOptions.tempignore, name)
+    end
+    PERefreshIgnoreBoxes()
 end
 
+-- Used to switch between "ignore" and "remove ignore" (right-click menu, message log, /peignore)
 function CheckIfTempIgnored(name)
+    if PEIgnoresArePermanent() then
+        return PEIsOnOwnIgnoreList(name)
+    end
     if ProEnchantersOptions.tempignore then
+        local key = PEIgnoreKey(name)
         for i, n in ipairs(ProEnchantersOptions.tempignore) do
-            if n == name then
+            if PEIgnoreKey(n) == key then
                 return true
             end
         end
@@ -4530,19 +5908,8 @@ function PEHandleIconClick(buttonName)
 		end
 	elseif buttonName == "RightButton" then
 		if IsShiftKeyDown() then
-			-- Reset frame position and size
-			if ProEnchantersWorkOrderFrame then
-				ProEnchantersWorkOrderFrame:ClearAllPoints()
-				ProEnchantersWorkOrderFrame:SetPoint("CENTER", UIParent, "CENTER")
-				ProEnchantersWorkOrderFrame:SetSize(455, 630) -- Set to default size
-			end
-			if ProEnchantersWorkOrderEnchantsFrame and ProEnchantersWorkOrderFrame then
-				ProEnchantersWorkOrderEnchantsFrame:ClearAllPoints()
-				ProEnchantersWorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
-				ProEnchantersWorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
-			end
-			PERestoreEnchantsFrame()
-			print("|cFF800080ProEnchanters|r: Frame position and size have been reset.")
+			-- Reset frame position and size (also restores a minimized window)
+			PEResetFramePositionAndSize()
 		else
 			ProEnchantersCharOptions["WorkWhileClosed"] = not ProEnchantersCharOptions["WorkWhileClosed"]
 			print("|cFF800080ProEnchanters|r: \"Work while closed\" is now " ..
@@ -4588,8 +5955,28 @@ local PEADVERT_CHAT_TYPES = {
 }
 
 local function PEAdvertUsage()
-	print("|cFF800080ProEnchanters|r: Usage: /peadvert <channel number|say|yell|guild|party|raid> <message>")
-	print("Example: /peadvert 2 Enchanter LFW PROFLINK tips appreciated!")
+	print("|cFF800080ProEnchanters|r: Usage: /peadvert <trade|channel number|say|yell|guild|party|raid> <message>")
+	print("Example: /peadvert trade Enchanter LFW PROFLINK tips appreciated!")
+end
+
+-- The number of the Trade channel you are in right now ("Trade - City"), whatever number it has.
+-- nil outside the cities (no Trade channel there).
+function PEFindTradeChannelNumber()
+	local tradeName = PEenchantingLocales and PEenchantingLocales["TradeChannelName"]
+		and PEenchantingLocales["TradeChannelName"][LocalLanguage or "English"] or "Trade"
+	local loose
+	for i = 1, 20 do
+		local id, name = GetChannelName(i)
+		if id and id > 0 and type(name) == "string" then
+			-- "Trade - City" first, so "Trade (Services)" and the like are only a fallback
+			if name == tradeName or string.find(name, tradeName .. " -", 1, true) == 1 then
+				return id
+			elseif not loose and string.find(name, tradeName, 1, true) then
+				loose = id
+			end
+		end
+	end
+	return loose
 end
 
 SLASH_PEADVERT1 = "/peadvert"
@@ -4603,6 +5990,13 @@ SlashCmdList["PEADVERT"] = function(msg)
 
 	local chatType, channelTarget
 	local channelNum = tonumber(target)
+	if target:lower() == "trade" then
+		channelNum = PEFindTradeChannelNumber()
+		if not channelNum then
+			print("|cFF800080ProEnchanters|r: You are not in a Trade channel right now (it is only there in cities).")
+			return
+		end
+	end
 	if channelNum then
 		local id = GetChannelName(channelNum)
 		if not id or id == 0 then
@@ -4633,6 +6027,229 @@ SlashCmdList["PEADVERT"] = function(msg)
 	end
 
 	SendChatMessage(text, chatType, nil, channelTarget)
+end
+
+-- ============================================================================
+-- Advert macro (Settings > Messages > "Create advert macro")
+--
+-- Builds a character macro that posts your ad to Trade with /peadvert:
+--   /peadvert trade PROFLINK Weapon: Crusader/Fiery, Boots: Speed & more - your mats+tips appreciated!
+-- The middle comes from your favorite enchants (the ones this character has), highest skill level first,
+-- as many as fit: the macro has 255 characters, and so does the chat line once PROFLINK (and MAPPIN, if
+-- it is added back to the text) are turned into links (the links count too).
+-- ============================================================================
+PE_ADVERT_MACRO_NAME = "PE Advert" -- macro names are 16 characters at most
+PE_ADVERT_START = "PROFLINK "
+PE_ADVERT_END = " & more - your mats+tips appreciated!"
+PE_ADVERT_NOTES = "## PE: posts your ad in Trade"
+PE_ADVERT_MAPPIN_SIZE = 105   -- a map pin link is about 100 characters
+PE_ADVERT_PROFLINK_SIZE = 80  -- used until your Enchanting link is known
+
+-- Enchants whose name is just a stat ("Greater Agility") show the stat instead: "25 Agi"
+local PE_ADVERT_STAT_WORDS = {
+	agility = true, strength = true, stamina = true, intellect = true, spirit = true, stats = true,
+	deflection = true, deflect = true, defense = true, protection = true, striking = true, impact = true,
+	resistance = true, regeneration = true,
+}
+
+-- "Enchant 2H Weapon - Agility" (+25 Agi) -> "2H", "25 Agi";  "Enchant Weapon - Fiery Weapon" -> "Weapon", "Fiery"
+function PEAdvertEnchantParts(key)
+	local info = CombinedEnchants and CombinedEnchants[key]
+	if not info or type(info.name) ~= "string" then
+		return nil
+	end
+	local slot, short = string.match(info.name, "^Enchant (.-) %- (.+)$")
+	if not slot then
+		return nil
+	end
+	if slot == "2H Weapon" then
+		slot = "2H"
+	end
+	local label = string.gsub(short, " Weapon$", "")
+	local lastWord = string.lower(string.match(short, "(%a+)$") or "")
+	local stat = type(info.stats) == "string" and string.match(info.stats, "^%s*%(%+(%d+%%? [^,%(%)]+)%)%s*$")
+	if stat and PE_ADVERT_STAT_WORDS[lastWord] and not string.find(stat, " and ", 1, true) then
+		label = string.gsub(stat, " All Stats$", " Stats")
+	end
+	return slot, label
+end
+
+-- Favorites this character can do, highest skill level first, then by name
+function PEAdvertFavorites()
+	local list = {}
+	for key, isFavorite in pairs((ProEnchantersOptions and ProEnchantersOptions.favorites) or {}) do
+		local info = CombinedEnchants and CombinedEnchants[key]
+		local known = not (ProEnchantersCharOptions and ProEnchantersCharOptions.filters
+			and ProEnchantersCharOptions.filters[key] == false)
+		if isFavorite == true and info and known then
+			table.insert(list, key)
+		end
+	end
+	table.sort(list, function(a, b)
+		local la, lb = tonumber(CombinedEnchants[a].level) or 0, tonumber(CombinedEnchants[b].level) or 0
+		if la ~= lb then
+			return la > lb
+		end
+		return CombinedEnchants[a].name < CombinedEnchants[b].name
+	end)
+	return list
+end
+
+-- "Weapon: Crusader/Fiery, Boots: Speed" from as many favorites as fit in maxLength.
+-- Returns the text, the enchant keys used and the ones left out.
+function PEAdvertFavoritesText(maxLength)
+	local groups, order = {}, {}
+	local used, skipped = {}, {}
+	local function render()
+		local parts = {}
+		for _, slot in ipairs(order) do
+			table.insert(parts, slot .. ": " .. table.concat(groups[slot], "/"))
+		end
+		return table.concat(parts, ", ")
+	end
+	for _, key in ipairs(PEAdvertFavorites()) do
+		local slot, label = PEAdvertEnchantParts(key)
+		if slot then
+			local newSlot = groups[slot] == nil
+			if newSlot then
+				groups[slot] = {}
+				table.insert(order, slot)
+			end
+			table.insert(groups[slot], label)
+			if #render() <= maxLength then
+				table.insert(used, key)
+			else
+				-- does not fit: leave it out, a lower one may still fit
+				table.remove(groups[slot])
+				if newSlot then
+					groups[slot] = nil
+					table.remove(order)
+				end
+				table.insert(skipped, key)
+			end
+		end
+	end
+	return render(), used, skipped
+end
+
+-- The macro body and the text the chat line will have; room is worked out from both limits
+function PEBuildAdvertMacro()
+	local command = "/peadvert trade "
+	local link = ProEnchantersCharOptions and ProEnchantersCharOptions["EnchantingProfessionLink"] or ""
+	local linkSize = (link ~= "") and #link or PE_ADVERT_PROFLINK_SIZE
+	local fixedBody = #PE_ADVERT_NOTES + 1 + #command + #PE_ADVERT_START + #PE_ADVERT_END
+	local fixedText = PE_ADVERT_START .. PE_ADVERT_END
+	local fixedChat = #fixedText
+	-- the words that become links count as their links
+	if string.find(fixedText, "PROFLINK", 1, true) then
+		fixedChat = fixedChat - #"PROFLINK" + linkSize
+	end
+	if string.find(fixedText, "MAPPIN", 1, true) then
+		fixedChat = fixedChat - #"MAPPIN" + PE_ADVERT_MAPPIN_SIZE
+	end
+	local room = math.min(255 - fixedBody, 255 - fixedChat)
+	local favorites, used, skipped = PEAdvertFavoritesText(room)
+	if favorites == "" then
+		favorites = "Enchants"
+	end
+	local body = PE_ADVERT_NOTES .. "\n" .. command .. PE_ADVERT_START .. favorites .. PE_ADVERT_END
+	return body, used, skipped, room, link ~= ""
+end
+
+local function PEAdvertMacroIcon()
+	if C_Spell and C_Spell.GetSpellTexture then
+		local ok, icon = pcall(C_Spell.GetSpellTexture, 7411) -- Enchanting
+		if ok and icon then
+			return icon
+		end
+	end
+	if GetSpellTexture then
+		local ok, icon = pcall(GetSpellTexture, 7411)
+		if ok and icon then
+			return icon
+		end
+	end
+	return 136244 -- Trade_Engraving, the Enchanting icon
+end
+
+-- Opens the macro window on the advert macro
+function PEShowAdvertMacro(index)
+	if not ShowMacroFrame then
+		return
+	end
+	ShowMacroFrame()
+	local maxAccount = (Constants and Constants.MacroConsts and Constants.MacroConsts.MAX_ACCOUNT_MACROS)
+		or MAX_ACCOUNT_MACROS or 120
+	local isCharacter = index > maxAccount
+	pcall(function()
+		if MacroFrame and MacroFrame.ChangeTab and MacroFrame.SelectMacro then
+			MacroFrame:ChangeTab(isCharacter and 2 or 1)
+			MacroFrame:SelectMacro(isCharacter and (index - maxAccount) or index, true)
+		elseif MacroFrame_SelectMacro then -- older macro window
+			if isCharacter and MacroFrame_SetCharacterMacros then
+				PanelTemplates_SetTab(MacroFrame, 2)
+				MacroFrame_SetCharacterMacros()
+			end
+			MacroFrame_SelectMacro(index)
+			if MacroFrame_Update then MacroFrame_Update() end
+		end
+	end)
+end
+
+-- Creates (or rewrites) the advert macro, then shows it
+function PECreateAdvertMacro()
+	local tag = "|cFF800080ProEnchanters|r: "
+	if InCombatLockdown and InCombatLockdown() then
+		print(tag .. "macros cannot be made in combat, try again after the fight.")
+		return
+	end
+	if not (CreateMacro and EditMacro and GetMacroIndexByName) then
+		print(tag .. "this client cannot make macros from an addon.")
+		return
+	end
+	local body, used, skipped, room, haveLink = PEBuildAdvertMacro()
+	local icon = PEAdvertMacroIcon()
+
+	local index = GetMacroIndexByName(PE_ADVERT_MACRO_NAME)
+	if index and index > 0 then
+		index = EditMacro(index, PE_ADVERT_MACRO_NAME, icon, body)
+	else
+		local numAccount, numCharacter = GetNumMacros()
+		local maxCharacter = (Constants and Constants.MacroConsts and Constants.MacroConsts.MAX_CHARACTER_MACROS)
+			or MAX_CHARACTER_MACROS or 18
+		local maxAccount = (Constants and Constants.MacroConsts and Constants.MacroConsts.MAX_ACCOUNT_MACROS)
+			or MAX_ACCOUNT_MACROS or 120
+		if (numCharacter or 0) < maxCharacter then
+			index = CreateMacro(PE_ADVERT_MACRO_NAME, icon, body, true)
+		elseif (numAccount or 0) < maxAccount then
+			index = CreateMacro(PE_ADVERT_MACRO_NAME, icon, body, false)
+		else
+			print(tag .. "your macros are full, delete one and try again.")
+			return
+		end
+	end
+	if not index or index == 0 then
+		print(tag .. "the macro could not be made.")
+		return
+	end
+
+	print(tag .. "\"" .. PE_ADVERT_MACRO_NAME .. "\" macro ready, drag it to your action bar.")
+	if #used == 0 then
+		print(tag .. "no favorite enchants in it yet: right-click enchants in the Enchants window to favorite them, then make the macro again.")
+	elseif #skipped > 0 then
+		local names = {}
+		for _, key in ipairs(skipped) do
+			local slot, label = PEAdvertEnchantParts(key)
+			table.insert(names, slot .. ": " .. label)
+		end
+		print(tag .. #used .. " favorite" .. (#used == 1 and "" or "s") .. " in the ad, " .. #skipped ..
+			" left out to stay under the 255 character chat limit: " .. table.concat(names, ", "))
+	end
+	if not haveLink then
+		print(tag .. "open your Enchanting window once so PROFLINK can be filled in.")
+	end
+	PEShowAdvertMacro(index)
+	return index
 end
 
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -4767,11 +6384,15 @@ function PEPopupButtonHandler(index, button)
             local invType = "invitemessage"
             -- AddonInvite = true
             PEPlayerInvited[lowername] = msg
+            -- asked through an Enchant Specific Trigger: that enchant's message, and the enchant on the work order
+            if ProEnchantersPopupLog[index].specific then
+                PESetSpecificPending(lowername, ProEnchantersPopupLog[index].specific)
+                PEApplySpecificPending(lowername)
+            end
             -- Add message to msg logs as well
             if ProEnchantersOptions["PopUpWhispersOnly"] == true then
-                local autoInvMsg = AutoInviteMsg
-                local autoInvMsg2 = string.gsub(autoInvMsg, "CUSTOMER", lowername)
-                if CheckRecentlyWhispered(lowername) ~= true then -- proceed with sending message
+                local autoInvMsg2 = PEInviteMessageFor(lowername)
+                if autoInvMsg2 ~= "" and CheckRecentlyWhispered(lowername) ~= true then -- proceed with sending message
                     ProEnchantersOptions["recentwhispers"][lowername]=GetTime()
                     AddWhisperCount()
                     if GetWhisperCount() > 60 then
@@ -4789,10 +6410,14 @@ function PEPopupButtonHandler(index, button)
             PERemoveFromPopUpQueue(index)
 		
         elseif button == 2 then -- cancel
+            if ProEnchantersPopupLog[index].specific then
+                PESetSpecificPending(lowername, nil)
+            end
             PERemoveFromPopUpQueue(index)
 
         elseif button == 3 then -- ignore
-            print("Temporarily Ignoring " .. uppername)
+            PESetSpecificPending(lowername, nil)
+            print((PEIgnoresArePermanent() and "Ignoring " or "Temporarily Ignoring ") .. uppername)
             AddToTempIgnored(uppername)
             PERemoveFromPopUpQueue(index)
         end
@@ -4914,7 +6539,14 @@ function PEPopUpInviteHandler(index)
     -- Show/Hide the Popup Fields in the body and set text for Invite
     PEChangePopUpBody(popupType,index)
     ProEnchantersPopupFrame.SetPopUpInvMsg(msg)
-    ProEnchantersPopupFrame.playerToInvite:SetText(playerName)
+    local specific = ProEnchantersPopupLog[index].specific
+    if specific and CombinedEnchants and CombinedEnchants[specific.enchant] then
+        -- asked through an Enchant Specific Trigger: Invite sends that enchant's message
+        ProEnchantersPopupFrame.playerToInvite:SetText(playerName .. "  " .. GREEN .. "(" ..
+            CombinedEnchants[specific.enchant].name .. ")" .. ColorClose)
+    else
+        ProEnchantersPopupFrame.playerToInvite:SetText(playerName)
+    end
 
 end
 

@@ -4,6 +4,42 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
+## Update 14.4
+- **New** Language packs uploaded to curseforge and should be available soon after this version. Note: They hook into the Pro Enchanters addon and translate the text fields, no Pro Enchanters functionality should be affected by this and has not been during testing but if you run into any issues please let me know. Some text fields in some languages may expand outside of their buttons/boxes, it should never be unusable due to this but if you notice anything that causes a function to not be reachable (like a button overlaying another button due to resizing from text string length) please let me know which language pack and where the issue is happening.
+- **Changed** The "Target" button now switches to "Ping" when you place your name in the customer field so you can quickly ping yourself to assist customers with finding you (they must be in your party to see the ping I believe). Right click yourself and hit "Set Focus" under the PE context menu as a quick way to get there.
+- **Fixed** The Settings button no longer needs two clicks after settings were closed by combat or by closing the main window.
+- **Fixed** Shift+Right-click "Reset Frame Pos and Size" (minimap button and addon compartment) now restores a minimized window with all its contents.
+- **Fixed** The Enchants window's "<" snap button now hides when the window snaps back to the main window.
+- **Fixed** Finish All Work Orders in crafting mode no longer shows every enchant button over the craftables list.
+
+## Update 14.3.1
+- **Changed** The Test button in Triggers and Filters now shows which Enchant Specific Trigger or generated trigger matched, and the exact message the customer would be whispered.
+- **Changed** The default welcome message is now "Hello there CUSTOMER o/, feel free to trade when ready!" for new installs and the Reset Msgs button. Your current welcome message is not changed.
+- **Fixed** A trigger or filter word with an unfinished special character (like "fiery (weap" or "[sw") no longer causes Lua errors on every chat message. The word is skipped and PE tells you in chat; put a % in front of ( [ or % to use it as plain text.
+
+## Update 14.3
+- **New** You can now Right Click the buttons beside the trade window to add/remove an enchant from that customers work order. This was added because specific trigger words can now add enchants to work orders automatically and this is an easy way to remove them if you care to or if it manages to load the wrong enchant.
+- **New** Enchant Specific Triggers (Button is inside the current Triggers and Filters window) - Select from your learned enchants, customize your message (or leave it as the default) and add your own triggers so that you can respond specifically to specific enchants. This custom message is sent on invite sent or invite failed so that the customer knows which enchant you were messaging about.
+- **New** Option to also build Specific Triggers based off your favorites automatically. If you have manually created a Specific Trigger and also have the generated one, your manually created one takes priority.
+- **New** Enchant Specific Triggers - When triggered the enchant will be automatically added to the customers work order.
+- **New** Experimental auto-triggers - Checking this off will add a list of triggers based on your learned enchants. 
+- **New** Experimental auto-filters - Checking these off will add a list of filters based on your unlearned enchants and your current location.
+- All new generated filters are generated in their own lists so your curated triggers and filters lists are unaffected.
+- Generated filters or triggers are based on *learned* or *unlearned* enchants only, so even if you favorite an enchant but have not learned it yet it will *not* show up as a trigger.
+- **New** New setting in the Ignored Players window: Sync of your ignored players from Global Ignore List so that when you ignore them in that addon, they will be ignored by Pro Enchanters as well. (Off by default)
+- **New** New setting in the Ignored Players window: Treat all temporary ignored players through the PE addon as permanent ignores within the addon. This does NOT do a blizzard ignore, but it does stop the addon from inviting the player thats been added to the PE Ignore List.
+- **Changed** When "Enable 3 minute delay between whispers" is enabled (this is default), shift+click linking an enchant now adds them to the recently whispered list so they do not get another "enchanter here!" type message after you've already sent them the materials for an enchant as an introduction.
+
+## Update 14.2
+- **New** Button in Settings > Messages to auto create the PE Advertising macro using /peadvert as the command. Click the button to generate, then modify the macro however you see fit and bind it to a key for easy advertising. 
+- **New** Ignored Players window (Settings > Invites): players on this list are never treated as potential customers and whispering you an invite word won't invite them. Names work in any case ("EFFIN SHAM" = "Effin Sham").
+- **Changed** Player names in your Filtered Words are moved to Ignored Players automatically (once, on first load). All-caps words like "LFG" stay as filters after the initial move, however any capital words in your current filter list that AREN'T names will be on the Ignored Players list, up to you to fix.
+- **Changed** Filters now work in any case ("LFG" = "lfg"), player names typed in the filters are now just filter words.
+- **Changed** Temp ignores (right-click menu, popup Ignore, /peignore) now go on the Ignored Players list instead of the filters, and still clear on your next login.
+- **Fixed** Linked enchants/items in chat now trigger invites, "lf[Enchant Weapon - Fiery Weapon]" is checked as "lf enchant weapon - fiery weapon". Filters still check the full link, so "item" or "recipe" filters any item or recipe link.
+- **Changed** ench, enchanting triggers will not trigger on other players [Enchanting] spellbook links. This should help cut down on inviting other enchanters who are advertising with only keywords and not hitting any of your filters.
+- **Changed** In blizzards Settings > Addon panel, Pro Enchanters now exists and links to the main window.
+
 ## Update 14.1
 - **New** Option (Settings > Messages > How messages are sent) to list each mat / enchant on its own chat line when announcing lists via the "Req Mats" button on work orders, enchants show as clickable links. Off by default. Thanks to the PR #24 contributor!
 - **New** Enchant buttons show a colour-coded icon for the item slot, coloured by the enchant's main stat.

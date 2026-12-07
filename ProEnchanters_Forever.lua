@@ -3,7 +3,7 @@
 local print = PEPrint or print
 
 -- First Initilizations
-local version = "v14.1"
+local version = "v14.4"
 ProEnchantersOptions = ProEnchantersOptions or {}
 ProEnchantersCharOptions = ProEnchantersCharOptions or {}
 ProEnchantersLog = ProEnchantersLog or {}
@@ -101,6 +101,10 @@ local mouseFocus = ""
 local tempEnchValue = ""
 PEcacheCheck = false
 PEsettingsWindowCheck = false
+
+-- The Target button pings you instead when the customer box holds your own name.
+-- Ping type: "" (plain ping), "assist" (green), "attack", "warning" or "onmyway"
+PE_SELF_PING_TYPE = ""
 ProEnchantersMsgLogHistory = ProEnchantersMsgLogHistory or {}
 ProEnchantersMsgLogHistory["orderedTimes"] = ProEnchantersMsgLogHistory["orderedTimes"] or {}
 ProEnchantersMsgLogHistory["loggedPlayers"] = ProEnchantersMsgLogHistory["loggedPlayers"] or {}
@@ -175,19 +179,8 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 			end
 		elseif button == "RightButton" then
 			if IsShiftKeyDown() then
-				-- Reset frame position and size
-				if ProEnchantersWorkOrderFrame then
-					ProEnchantersWorkOrderFrame:ClearAllPoints()
-					ProEnchantersWorkOrderFrame:SetPoint("CENTER", UIParent, "CENTER")
-					ProEnchantersWorkOrderFrame:SetSize(455, 630) -- Set to default size
-				end
-				if ProEnchantersWorkOrderEnchantsFrame then
-					ProEnchantersWorkOrderEnchantsFrame:ClearAllPoints()
-					ProEnchantersWorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
-					ProEnchantersWorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
-				end
-				PERestoreEnchantsFrame()
-				print("|cFF800080ProEnchanters|r: Frame position and size have been reset.")
+				-- Reset frame position and size (also restores a minimized window)
+				PEResetFramePositionAndSize()
 			else
 				ProEnchantersCharOptions["WorkWhileClosed"] = not ProEnchantersCharOptions["WorkWhileClosed"]
 				print("|cFF800080ProEnchanters|r: \"Work while closed\" is now " ..
@@ -597,11 +590,16 @@ StaticPopupDialogs["INVITE_PLAYER_POPUP"] = {
 		local invType = "invitemessage"
 		-- AddonInvite = true
 		PEPlayerInvited[playerName] = msg
+		-- asked through an Enchant Specific Trigger: that enchant's message, and the enchant on the work order
+		local specific = PEMatchEnchantTrigger(msg, author2)
+		if specific then
+			PESetSpecificPending(playerName, specific)
+			PEApplySpecificPending(playerName)
+		end
 		-- Add message to msg logs as well
 		if ProEnchantersOptions["PopUpWhispersOnly"] == true then
-			local autoInvMsg = AutoInviteMsg
-			local autoInvMsg2 = string.gsub(autoInvMsg, "CUSTOMER", playerName)
-			if CheckRecentlyWhispered(playerName) ~= true then -- proceed with sending message
+			local autoInvMsg2 = PEInviteMessageFor(playerName)
+			if autoInvMsg2 ~= "" and CheckRecentlyWhispered(playerName) ~= true then -- proceed with sending message
 				ProEnchantersOptions["recentwhispers"][playerName]=GetTime()
 				AddWhisperCount()
 				if GetWhisperCount() > 60 then
@@ -778,11 +776,45 @@ local function RepositionEnchantsFrame(WorkOrderEnchantsFrame)
 			WorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
 		end
 		WorkOrderEnchantsFrame:SetFrameLevel(1)
+		-- attached again: the "<" snap button is not needed
+		if WorkOrderEnchantsFrame.snapButton then WorkOrderEnchantsFrame.snapButton:Hide() end
+		if WorkOrderEnchantsFrame.snapBg then WorkOrderEnchantsFrame.snapBg:Hide() end
 	end
 end
 
 local function ResetFrames()
 	RepositionEnchantsFrame(ProEnchantersWorkOrderEnchantsFrame)
+end
+
+-- Settings sub pages (opened from the settings window, which hides while they are open)
+function PEAnySettingsPageShown()
+	local pages = { "ProEnchantersTriggersFrame", "ProEnchantersIgnoredPlayersFrame", "ProEnchantersEnchantTriggersFrame",
+		"ProEnchantersWhisperTriggersFrame", "ProEnchantersImportFrame", "ProEnchantersCreditsFrame",
+		"ProEnchantersColorsFrame", "ProEnchantersGoldFrame", "ProEnchantersSoundsFrame" }
+	for _, name in ipairs(pages) do
+		local page = _G[name]
+		if page and page:IsShown() then
+			return true
+		end
+	end
+	return false
+end
+
+-- Minimap button / addon compartment Shift+Right-click: "Reset Frame Pos and Size".
+-- Restores a minimized main window first, so its contents come back with the full size.
+function PEResetFramePositionAndSize()
+	local mainFrame = ProEnchantersWorkOrderFrame
+	if mainFrame then
+		if mainFrame:GetHeight() < 240 and toggleWorkOrderFrameMinimize then
+			toggleWorkOrderFrameMinimize()
+		end
+		mainFrame:ClearAllPoints()
+		mainFrame:SetPoint("CENTER", UIParent, "CENTER")
+		mainFrame:SetSize(455, 630) -- Set to default size
+		RepositionEnchantsFrame(ProEnchantersWorkOrderEnchantsFrame)
+	end
+	PERestoreEnchantsFrame()
+	print("|cFF800080ProEnchanters|r: Frame position and size have been reset.")
 end
 
 local function FullResetFrames()
@@ -807,6 +839,91 @@ local function FullResetFrames()
 	x, y = x / scale, y / scale
 	ProEnchantersWorkOrderFrame:SetSize(455, 630)
 	RepositionEnchantsFrame(ProEnchantersWorkOrderEnchantsFrame)
+end
+
+-- ============================================================================
+-- Blizzard's Settings > AddOns list: a ProEnchanters page with a button that opens the main window
+-- (the same idea as Pawn's page: the options themselves stay in the addon's own settings window).
+-- ============================================================================
+function PEOpenMainWindowFromSettings()
+	-- close the game menu and Blizzard's settings so the main window is not hidden behind them
+	if InterfaceOptionsFrameOkay_OnClick then InterfaceOptionsFrameOkay_OnClick() end
+	if GameMenuFrame and GameMenuFrame:IsShown() and HideUIPanel then HideUIPanel(GameMenuFrame) end
+	if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+	if not ProEnchantersWorkOrderFrame then
+		return
+	end
+	-- opens it like /pe does (a minimized Enchants window stays minimized)
+	if not ProEnchantersWorkOrderFrame:IsShown() then
+		ProEnchantersWorkOrderFrame:Show()
+		if ProEnchantersWorkOrderEnchantsFrame then
+			ProEnchantersWorkOrderEnchantsFrame:Show()
+		end
+		ResetFrames()
+	end
+end
+
+function PECreateBlizzardSettingsPage()
+	if ProEnchantersBlizzardSettingsPage then
+		return ProEnchantersBlizzardSettingsPage
+	end
+	local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+	local version = metadata and metadata("ProEnchanters", "Version") or ""
+	local author = metadata and metadata("ProEnchanters", "Author") or ""
+
+	local page = CreateFrame("Frame", "ProEnchantersBlizzardSettingsPage")
+	page:SetSize(500, 409)
+	page:Hide()
+	page.name = "ProEnchanters"
+
+	local logo = page:CreateTexture(nil, "ARTWORK")
+	logo:SetTexture("Interface\\AddOns\\ProEnchanters\\custom_icon")
+	logo:SetSize(64, 64)
+	logo:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -10)
+
+	local title = page:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 12, -4)
+	title:SetJustifyH("LEFT")
+	title:SetText("|cFF800080Pro Enchanters|r" .. ((author ~= "") and (" |cffc0c0c0by " .. author .. "|r") or ""))
+
+	local versionText = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	versionText:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+	versionText:SetJustifyH("LEFT")
+	versionText:SetText((version ~= "") and ("Version " .. version) or "")
+
+	local header = page:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+	header:SetPoint("TOPLEFT", page, "TOPLEFT", 15, -95)
+	header:SetWidth(470)
+	header:SetJustifyH("LEFT")
+	header:SetText("Pro Enchanters options are found in the Pro Enchanters window.")
+
+	local body = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	body:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
+	body:SetWidth(470)
+	body:SetJustifyH("LEFT")
+	body:SetWordWrap(true)
+	body:SetText("Click the button below to open it, then use the Settings button on the main window. " ..
+		"You can also open it with /pe, the minimap button or the addon compartment button.")
+
+	local openButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+	openButton:SetSize(180, 26)
+	openButton:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -16)
+	openButton:SetText("Open Pro Enchanters")
+	openButton:SetScript("OnClick", function()
+		PEOpenMainWindowFromSettings()
+	end)
+	page.openButton = openButton
+
+	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+		local category = Settings.RegisterCanvasLayoutCategory(page, page.name)
+		Settings.RegisterAddOnCategory(category)
+		page.category = category
+	elseif InterfaceOptions_AddCategory then
+		InterfaceOptions_AddCategory(page)
+	end
+
+	ProEnchantersBlizzardSettingsPage = page
+	return page
 end
 
 -- New menu buttons
@@ -847,13 +964,13 @@ end
 local function createTempIgnoreButton(menuButton, contextData)
 	--recursiveExpand(contextData)
 	--DevTools_Dump(contextData)
-	menuButton:CreateButton("Add Temp Ignore", function()
+	menuButton:CreateButton(PEIgnoresArePermanent() and "Add Ignore" or "Add Temp Ignore", function()
 		AddToTempIgnored(getFullName(contextData))
 	end)
 end
 
 local function createTempUnIgnoreButton(menuButton, contextData)
-	menuButton:CreateButton("Remove Temp Ignore", function()
+	menuButton:CreateButton(PEIgnoresArePermanent() and "Remove Ignore" or "Remove Temp Ignore", function()
 		ClearTempIgnored(getFullName(contextData))
 	end)
 end
@@ -1276,6 +1393,7 @@ ProEnchantersWorkOrderEnchantsFrame = nil
 ProEnchantersOptionsFrame = nil
 ProEnchantersTriggersFrame = nil
 ProEnchantersWhisperTriggersFrame = nil
+ProEnchantersIgnoredPlayersFrame = nil
 ProEnchantersImportFrame = nil
 ProEnchantersCreditsFrame = nil
 ProEnchantersGoldLogFrame = nil
@@ -1344,7 +1462,8 @@ PEFilteredWordsOriginal = {
 	"work",
 	"sham",
 	"etc",
-	"pst"
+	"pst",
+	"item"
 }
 
 -- Trigger Words Table
@@ -2118,6 +2237,39 @@ function ProEnchantersCreateWorkOrderFrame()
 	targetButton:SetAttribute("type", "macro")
 	targetButton:SetAttribute('macrotext', '/cleartarget\n/tar ' .. target)
 
+	-- The Target button's macro follows the customer box: "/tar <name>", or a ping on yourself when the
+	-- box holds your own name. It is a secure button, so the game does not allow changing its macro in
+	-- combat: a change made during combat is applied as soon as combat ends.
+	local pendingTargetName
+	local function applyTargetMacro(name)
+		if InCombatLockdown and InCombatLockdown() then
+			pendingTargetName = name
+			return
+		end
+		pendingTargetName = nil
+		-- your own name as WoW Forever gives it ("First Last", from GetUnitName) or the plain UnitName
+		local key = PEIgnoreKey(name)
+		local isMe = key ~= "" and (key == PEIgnoreKey(PEGetUnitName("player") or "")
+			or key == PEIgnoreKey(UnitName("player") or "")
+			or key == PEIgnoreKey((GetUnitName and GetUnitName("player", true)) or ""))
+		if isMe then
+			-- the game's own name for /ping, which is translated on some clients (/aviso in Spanish)
+			local pingCommand = type(_G.SLASH_PING1) == "string" and _G.SLASH_PING1 or "/ping"
+			targetButton:SetAttribute("macrotext", strtrim(pingCommand .. " [@player] " .. PE_SELF_PING_TYPE))
+			targetButton:SetText("Ping")
+		else
+			targetButton:SetAttribute('macrotext', '/cleartarget\n/tar ' .. (name or ""))
+			targetButton:SetText("Target")
+		end
+	end
+	local targetCombatFrame = CreateFrame("Frame")
+	targetCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+	targetCombatFrame:SetScript("OnEvent", function()
+		if pendingTargetName then
+			applyTargetMacro(pendingTargetName)
+		end
+	end)
+
 	-- Create an EditBox for the customer name
 	local customerNameEditBox = CreateFrame("EditBox", "ProEnchantersCustomerNameEditBox", WorkOrderFrame,
 		"InputBoxTemplate")
@@ -2134,7 +2286,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	end)
 	customerNameEditBox:SetScript("OnTextChanged", function()
 		target = customerNameEditBox:GetText()
-		targetButton:SetAttribute('macrotext', '/cleartarget\n/tar ' .. target)
+		applyTargetMacro(target)
 	end)
 	customerNameEditBox:SetMaxLetters(25)
 
@@ -2368,18 +2520,19 @@ function ProEnchantersCreateWorkOrderFrame()
 	settingsButton:SetNormalFontObject("GameFontHighlight")
 	settingsButton:SetHighlightFontObject("GameFontNormal")
 	settingsButton:SetScript("OnClick", function()
-		if ProEnchantersOptionsFrame:IsShown() then
+		-- Decided from what is actually open: settings (or one of its pages) open = close it all,
+		-- nothing open = open settings. A flag alone went stale when settings were closed some other
+		-- way (combat, closing the main window), which made the button need two clicks.
+		if ProEnchantersOptionsFrame:IsShown() or PEAnySettingsPageShown() then
 			ProEnchantersOptionsFrame:Hide()
 			PEsettingsWindowCheck = false
-		elseif not ProEnchantersOptionsFrame:IsShown() then
-			if PEsettingsWindowCheck == false then
-				ProEnchantersOptionsFrame:Show()
-				PEsettingsWindowCheck = true
-			else
-				PEsettingsWindowCheck = false
-			end
+		else
+			ProEnchantersOptionsFrame:Show()
+			PEsettingsWindowCheck = true
 		end
 		ProEnchantersTriggersFrame:Hide()
+		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
+		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -2435,8 +2588,12 @@ function ProEnchantersCreateWorkOrderFrame()
 		PEUpdateMsgLog("clearedallworkorders")
 		ProEnchantersCustomerNameEditBox:SetText("")
 		ProEnchantersCustomerNameEditBox:ClearFocus(ProEnchantersCustomerNameEditBox)
-		ProEnchantersFiltersEditBox:SetText("")
-		FilterEnchantButtons()
+		-- In crafting mode the Enchants filter holds "disabled for crafting mode", which keeps the
+		-- enchant buttons hidden behind the craftables; clearing it would show all of them
+		if not ProEnchantersOptions["CraftingMode"] then
+			ProEnchantersFiltersEditBox:SetText("")
+			FilterEnchantButtons()
+		end
 		ProEnchantersFiltersEditBox:ClearFocus(ProEnchantersFiltersEditBox)
 		yOffset = -5
 		UpdateScrollChildHeight()
@@ -2535,6 +2692,8 @@ function ProEnchantersCreateWorkOrderFrame()
 	WorkOrderFrame:SetScript("OnHide", function()
 		ProEnchantersOptionsFrame:Hide()
 		ProEnchantersTriggersFrame:Hide()
+		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
+		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersGoldFrame:Hide()
@@ -3131,6 +3290,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					local cusName = tostring(customerName)
 					if cusName and cusName ~= "" then
 						SendChatMessage(msgReq, "WHISPER", nil, cusName)
+						PEMarkRecentlyWhispered(cusName) -- no invite whispers on top of this one for a while
 					else
 						print("no whisper target for enchant link")
 					end
@@ -3148,6 +3308,10 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 						SendChatMessage(msgReq, "WHISPER", nil, cusName)
 					else
 						SendChatMessage(msgReq, IsInRaid() and "RAID" or "PARTY")
+					end
+					-- the customer has had a message from you: no invite whispers on top of it for a while
+					if cusName and cusName ~= "" then
+						PEMarkRecentlyWhispered(cusName)
 					end
 				elseif IsControlKeyDown() and IsAltKeyDown() then -- Remove from current trade target
 					local currentCusFocus = ProEnchantersCustomerNameEditBox:GetText()
@@ -3277,6 +3441,8 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	snapButton:SetNormalFontObject("GameFontHighlight")
 	snapButton:SetHighlightFontObject("GameFontNormal")
 	snapButton:Hide()
+	WorkOrderEnchantsFrame.snapButton = snapButton
+	WorkOrderEnchantsFrame.snapBg = snapBg
 	snapButton:SetScript("OnClick", function()
 		RepositionEnchantsFrame(WorkOrderEnchantsFrame)
 		snapBg:Hide()
@@ -4620,6 +4786,7 @@ function PELayoutSettingsWindow(ui)
 				{ block = ui.AutoMsgInstructions, x = 0, wrap = true },
 				-- the six messages and the tip emote keep their own spacing; the block ends at "Tip Emote"
 				{ block = ui.AutoInviteMsgEditBoxHeader, x = 0, bottom = ui.TipResponses, bottomX = 0, extra = 2 },
+				{ block = ui.advertMacroBg, x = 0 },
 				{ heading = "How messages are sent" },
 				{ check = ui.WhisperWelcomeMsg },
 				{ check = ui.NoWelcomeManualInvite },
@@ -4890,6 +5057,7 @@ PE_SETTINGS_SUBPAGE_NAMES = {
 	ProEnchantersSoundsFrame = "Sounds",
 	ProEnchantersTriggersFrame = "Triggers and Filters",
 	ProEnchantersWhisperTriggersFrame = "Whisper !Commands",
+	ProEnchantersIgnoredPlayersFrame = "Ignored Players",
 	ProEnchantersColorsFrame = "Colors",
 }
 
@@ -5647,6 +5815,24 @@ function ProEnchantersCreateOptionsFrame()
 		PEOpenSettingsSubPage(ProEnchantersWhisperTriggersFrame)
 	end)
 
+	local ignoredPlayersBg = ScrollChild:CreateTexture(nil, "BACKGROUND")
+	ignoredPlayersBg:SetColorTexture(unpack(MainButtonColorOpaque)) -- Set RGBA values for your preferred color and alpha
+	ignoredPlayersBg:SetSize(120, 24)                            -- Adjust size as needed
+	ignoredPlayersBg:SetPoint("TOPLEFT", whisperTriggersBg, "TOPRIGHT", 15, 0)
+
+	-- Ignored Players button
+	local ignoredPlayersButton = CreateFrame("Button", nil, ScrollChild)
+	ignoredPlayersButton:SetSize(120, 25)                                   -- Adjust size as needed
+	ignoredPlayersButton:SetPoint("CENTER", ignoredPlayersBg, "CENTER", 0, 0) -- Adjust position as needed
+	ignoredPlayersButton:SetText("Ignored Players")
+	local ignoredPlayersButtonText = ignoredPlayersButton:GetFontString()
+	ignoredPlayersButtonText:SetFont(peFontString, FontSize, "")
+	ignoredPlayersButton:SetNormalFontObject("GameFontHighlight")
+	ignoredPlayersButton:SetHighlightFontObject("GameFontNormal")
+	ignoredPlayersButton:SetScript("OnClick", function()
+		PEOpenSettingsSubPage(ProEnchantersIgnoredPlayersFrame)
+	end)
+
 	-- Create a header for Disable !commands
 	local DisableWhisperCommandsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	DisableWhisperCommandsHeader:SetFontObject(UIFontBasic)
@@ -5918,6 +6104,30 @@ function ProEnchantersCreateOptionsFrame()
 		TipResponseEditBox:ClearFocus()
 	end)
 
+	-- Advert macro button (under Tip Emote)
+	local advertMacroBg = ScrollChild:CreateTexture(nil, "BACKGROUND")
+	advertMacroBg:SetColorTexture(unpack(MainButtonColorOpaque))
+	advertMacroBg:SetSize(150, 25)
+	advertMacroBg:SetPoint("TOPLEFT", TipResponsesHeader, "BOTTOMLEFT", 0, -12)
+
+	local advertMacroButton = CreateFrame("Button", nil, ScrollChild)
+	advertMacroButton:SetSize(150, 25)
+	advertMacroButton:SetPoint("CENTER", advertMacroBg, "CENTER", 0, 0)
+	advertMacroButton:SetText("Create advert macro")
+	local advertMacroButtonText = advertMacroButton:GetFontString()
+	advertMacroButtonText:SetFont(peFontString, FontSize, "")
+	advertMacroButton:SetNormalFontObject("GameFontHighlight")
+	advertMacroButton:SetHighlightFontObject("GameFontNormal")
+	advertMacroButton:SetScript("OnClick", function()
+		PECreateAdvertMacro()
+	end)
+
+	local advertMacroHint = ScrollChild:CreateFontString(nil, "OVERLAY")
+	advertMacroHint:SetFontObject(UIFontBasic)
+	advertMacroHint:SetPoint("LEFT", advertMacroBg, "RIGHT", 10, 0)
+	advertMacroHint:SetText(GREY .. "Makes a \"" .. PE_ADVERT_MACRO_NAME ..
+		"\" macro that posts your ad in Trade with your favorite enchants (click again after changing favorites)" .. ColorClose)
+
 	-- Create a header for Tip Msg
 	local RaidIconHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	RaidIconHeader:SetFontObject(UIFontBasic)
@@ -6076,7 +6286,7 @@ function ProEnchantersCreateOptionsFrame()
 	resetButton:SetHighlightFontObject("GameFontNormal")
 	resetButton:SetScript("OnClick", function()
 		local AutoInvMsg = "Enchanter here! Let me know what you need, sending an invite now :)"
-		local WelcomeMsg = "Hello there CUSTOMER o/, let me know what you need and feel free to trade when ready!"
+		local WelcomeMsg = "Hello there CUSTOMER o/, feel free to trade when ready!"
 		local TipMsg = "Thanks for the MONEY tip CUSTOMER <3"
 		local TradeMsg = "Now trading with CUSTOMER"
 		local FailInvMsg = "Enchanter here! Let me know what you need :)"
@@ -6202,6 +6412,8 @@ function ProEnchantersCreateOptionsFrame()
 			end
 		end
 		ProEnchantersTriggersFrame:Hide()
+		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
+		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -6262,6 +6474,8 @@ function ProEnchantersCreateOptionsFrame()
 		FailInvMsg = failMsg
 		FullInvMsg = fullMsg
 		ProEnchantersTriggersFrame:Hide()
+		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
+		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -6316,6 +6530,7 @@ function ProEnchantersCreateOptionsFrame()
 		AutoMsgInstructions = AutoMsgInstructions,
 		AutoInviteMsgEditBoxHeader = AutoInviteMsgEditBoxHeader,
 		TipResponses = TipResponsesHeader,
+		advertMacroBg = advertMacroBg,
 		RaidIcon = RaidIconHeader,
 		enchantFilterHeader = enchantFilterHeader,
 	})
@@ -7813,24 +8028,14 @@ end
 
 function SetFilteredEditBox()
 	local concatFilters = ""
-	local concatFilteredNames = ""
 	for _, word in ipairs(ProEnchantersOptions.filteredwords) do
 		if word ~= "" then
-			if string.match(word, "%u") then
-				if concatFilters ~= "" then
-				concatFilteredNames = concatFilteredNames .. ", " .. word
-				else
-					concatFilteredNames = word
-				end
-			elseif concatFilters ~= "" then
+			if concatFilters ~= "" then
 				concatFilters = concatFilters .. ", " .. word
 			else
 				concatFilters = word
 			end
 		end
-	end
-	if concatFilteredNames ~= "" then
-		concatFilters = concatFilters .. concatFilteredNames
 	end
 	return concatFilters
 end
@@ -7859,7 +8064,7 @@ end
 function ProEnchantersCreateTriggersFrame()
 	local TriggersFrame = CreateFrame("Frame", "ProEnchantersTriggersFrame", UIParent, "BackdropTemplate")
 	TriggersFrame:SetFrameStrata("FULLSCREEN")
-	TriggersFrame:SetSize(800, 450) -- Adjust height as needed
+	TriggersFrame:SetSize(800, 578) -- Adjust height as needed
 	TriggersFrame:SetPoint("TOP", 0, -300)
 	TriggersFrame:SetMovable(true)
 	TriggersFrame:EnableMouse(true)
@@ -7883,7 +8088,7 @@ function ProEnchantersCreateTriggersFrame()
 	-- Create a full background texture
 	local bgTexture = TriggersFrame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(800, 425)
+	bgTexture:SetSize(800, 553)
 	bgTexture:SetPoint("TOP", TriggersFrame, "TOP", 0, -25)
 
 	-- Create a title background
@@ -7898,17 +8103,47 @@ function ProEnchantersCreateTriggersFrame()
 	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
 	titleHeader:SetText("Pro Enchanters Triggers and Filters")
 
+	-- Experimental filter options (off by default); what they add shows under the Filtered Words
+	local expCityCb = CreateFrame("CheckButton", nil, TriggersFrame, "ChatConfigCheckButtonTemplate")
+	expCityCb:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 110, -74)
+	expCityCb:SetSize(24, 24)
+	expCityCb:SetHitRectInsets(0, 0, 0, 0)
+	local expCityText = TriggersFrame:CreateFontString(nil, "OVERLAY")
+	expCityText:SetFontObject(UIFontBasic)
+	expCityText:SetPoint("LEFT", expCityCb, "RIGHT", 4, 1)
+	expCityText:SetText("Experimental: Filter requests that are likely from other cities")
+	expCityCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpCityFilters"] = self:GetChecked() and true or false
+		PEUpdateCurrentCity()
+		PEUpdateExperimentalText()
+	end)
+	TriggersFrame.expCityCb = expCityCb
+
+	local expEnchantCb = CreateFrame("CheckButton", nil, TriggersFrame, "ChatConfigCheckButtonTemplate")
+	expEnchantCb:SetPoint("TOPLEFT", expCityCb, "BOTTOMLEFT", 0, -2)
+	expEnchantCb:SetSize(24, 24)
+	expEnchantCb:SetHitRectInsets(0, 0, 0, 0)
+	local expEnchantText = TriggersFrame:CreateFontString(nil, "OVERLAY")
+	expEnchantText:SetFontObject(UIFontBasic)
+	expEnchantText:SetPoint("LEFT", expEnchantCb, "RIGHT", 4, 1)
+	expEnchantText:SetText("Experimental: Filter requests from enchants I do not have learned")
+	expEnchantCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpUnlearnedFilters"] = self:GetChecked() and true or false
+		PEUpdateExperimentalText()
+	end)
+	TriggersFrame.expEnchantCb = expEnchantCb
+
 	local InstructionsHeader = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	InstructionsHeader:SetFontObject(UIFontBasic)
 	InstructionsHeader:SetPoint("TOP", titleBg, "BOTTOM", 0, -5)
 	InstructionsHeader:SetText(
-		"Add words below separated by commas to enable new triggers/filters. IMPORTANT: Set all filters in lower-case, set filtered Player names starting with an upper-case letter." ..
+		"Add words below separated by commas to enable new triggers/filters. Filters can be typed in any case, they are always compared in lower-case." ..
 		"\nTriggers tell the addon you want to invite a player, Filters tell the addon you want to ignore a message. Filters over-rule Triggers." .. 
 		--"\nYou can add filters inside of brackets (example: [word] ) to be more explicit in its search. Supports * wildcard. (example [sw] would filter 'sw' but not 'swell')" ..
-		"\nFilters search the entire text, Triggers search the start of each word, and Filtered Player names will ignore all messages from that player.")
+		"\nFilters search the entire text, Triggers search the start of each word. To ignore a player, use Ignored Players in the settings.")
 
 	local FilteredWordsHeader = CreateFrame("Button", nil, TriggersFrame)
-	FilteredWordsHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -75)
+	FilteredWordsHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -127)
 	FilteredWordsHeader:SetText("Filtered Words:")
 	FilteredWordsHeader:SetSize(70, 30)
 	local FilteredWordsHeaderText = FilteredWordsHeader:GetFontString()
@@ -8027,8 +8262,60 @@ function ProEnchantersCreateTriggersFrame()
 
 	ProEnchantersTriggersFrame.FilteredWords = FilteredWordsEditBox
 
+	-- Experimental filters: read only, worked out by the addon, not saved into the Filtered Words
+	local ExpFiltersHeader = CreateFrame("Button", nil, TriggersFrame)
+	ExpFiltersHeader:SetPoint("TOPLEFT", FilteredWordsHeader, "BOTTOMLEFT", 0, -70)
+	ExpFiltersHeader:SetText("Generated\nFilters")
+	ExpFiltersHeader:SetSize(70, 30)
+	local ExpFiltersHeaderText = ExpFiltersHeader:GetFontString()
+	ExpFiltersHeaderText:SetFont(peFontString, FontSize, "")
+	ExpFiltersHeader:SetNormalFontObject("GameFontHighlight")
+	ExpFiltersHeader:SetHighlightFontObject("GameFontHighlight")
+	ExpFiltersHeader:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Generated Filters")
+		GameTooltip:AddLine("Added by the two Experimental options above, read only.", 1, 1, 1)
+		GameTooltip:AddLine("They are not saved into your Filtered Words: unticking an option takes away only these.", 1, 1, 1)
+		GameTooltip:AddLine("They match whole words: 'in uc' filters 'lf ench in UC!' but not 'join ucla'.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	ExpFiltersHeader:SetScript("OnLeave", function(self)
+		GameTooltip:Hide()
+	end)
+
+	local ExpScrollBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
+	ExpScrollBg:SetSize(610, 55)
+	ExpScrollBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	ExpScrollBg:SetPoint("TOP", FilteredScrollFrame, "BOTTOM", 0, -25)
+
+	local ExpScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersExpFiltersScrollFrame", TriggersFrame,
+		"UIPanelScrollFrameTemplate")
+	ExpScrollFrame:SetSize(602, 47)
+	ExpScrollFrame:SetPoint("TOPLEFT", ExpScrollBg, "TOPLEFT", 4, -4)
+	local expScrollChild = CreateFrame("Frame", nil, ExpScrollFrame)
+	expScrollChild:SetSize(602, 45)
+	ExpScrollFrame:SetScrollChild(expScrollChild)
+	local expScrollBar = ExpScrollFrame.ScrollBar
+	expScrollBar:GetThumbTexture():SetTexture(nil)
+	for _, button in ipairs({ expScrollBar.ScrollUpButton, expScrollBar.ScrollDownButton }) do
+		button:GetNormalTexture():SetTexture(nil)
+		button:GetPushedTexture():SetTexture(nil)
+		button:GetDisabledTexture():SetTexture(nil)
+		button:GetHighlightTexture():SetTexture(nil)
+	end
+	local ExpFiltersText = expScrollChild:CreateFontString(nil, "OVERLAY")
+	ExpFiltersText:SetFontObject("GameFontHighlight")
+	ExpFiltersText:SetPoint("TOPLEFT", expScrollChild, "TOPLEFT", 0, 0)
+	ExpFiltersText:SetWidth(595)
+	ExpFiltersText:SetJustifyH("LEFT")
+	ExpFiltersText:SetJustifyV("TOP")
+	ExpFiltersText:SetWordWrap(true)
+	TriggersFrame.ExpFiltersText = ExpFiltersText
+	TriggersFrame.expScrollChild = expScrollChild
+	TriggersFrame.expParts = { ExpFiltersHeader, ExpScrollBg, ExpScrollFrame }
+
 	local TriggerWordsHeader = CreateFrame("Button", nil, TriggersFrame)
-	TriggerWordsHeader:SetPoint("TOPLEFT", FilteredWordsHeader, "BOTTOMLEFT", 0, -70)
+	TriggerWordsHeader:SetPoint("TOPLEFT", ExpFiltersHeader, "BOTTOMLEFT", 0, -45)
 	TriggerWordsHeader:SetText("Trigger Words:")
 	TriggerWordsHeader:SetSize(70, 30)
 	local TriggerWordsHeaderText = TriggerWordsHeader:GetFontString()
@@ -8053,7 +8340,7 @@ function ProEnchantersCreateTriggersFrame()
 	local TriggerScrollBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
 	TriggerScrollBg:SetSize(610, 60)
 	TriggerScrollBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	TriggerScrollBg:SetPoint("TOP", FilteredScrollFrame, "BOTTOM", 0, -25)
+	TriggerScrollBg:SetPoint("TOP", ExpScrollFrame, "BOTTOM", 0, -25)
 
 	local TriggerScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersFilteredScrollFrame", TriggersFrame,
 		"UIPanelScrollFrameTemplate")
@@ -8137,6 +8424,92 @@ function ProEnchantersCreateTriggersFrame()
 		end
 		TriggerWordsEditBox:ClearFocus()
 	end)
+
+	-- Experimental triggers (off by default): requests for enchants this character has learned
+	-- Experimental (off by default): Enchant Specific Triggers generated for favorite enchants.
+	-- The second checkbox sits right above the Trigger Words box, the first one above it.
+	local expFavCb = CreateFrame("CheckButton", nil, TriggersFrame, "ChatConfigCheckButtonTemplate")
+	expFavCb:SetPoint("BOTTOMLEFT", TriggerScrollBg, "TOPLEFT", -5, 2)
+	expFavCb:SetSize(24, 24)
+	expFavCb:SetHitRectInsets(0, 0, 0, 0)
+	local expFavText = TriggersFrame:CreateFontString(nil, "OVERLAY")
+	expFavText:SetFontObject(UIFontBasic)
+	expFavText:SetPoint("LEFT", expFavCb, "RIGHT", 4, 1)
+	expFavText:SetText("Experimental: Build specific triggers list for favorite enchants.")
+	expFavCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpFavoriteTriggers"] = self:GetChecked() and true or false
+		PE_FAV_TRIGGER_CACHE.checkedAt = nil
+		PEUpdateExperimentalText()
+		if ProEnchantersEnchantTriggersFrame and ProEnchantersEnchantTriggersFrame:IsShown() then
+			ProEnchantersEnchantTriggersFrame.Refresh()
+		end
+	end)
+	TriggersFrame.expFavCb = expFavCb
+
+	local expTrigCb = CreateFrame("CheckButton", nil, TriggersFrame, "ChatConfigCheckButtonTemplate")
+	expTrigCb:SetPoint("BOTTOMLEFT", expFavCb, "TOPLEFT", 0, 2)
+	expTrigCb:SetSize(24, 24)
+	expTrigCb:SetHitRectInsets(0, 0, 0, 0)
+	local expTrigText = TriggersFrame:CreateFontString(nil, "OVERLAY")
+	expTrigText:SetFontObject(UIFontBasic)
+	expTrigText:SetPoint("LEFT", expTrigCb, "RIGHT", 4, 1)
+	expTrigText:SetText("Experimental: Trigger on requests for enchants I have learned")
+	expTrigCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpLearnedTriggers"] = self:GetChecked() and true or false
+		PEUpdateExperimentalText()
+	end)
+	TriggersFrame.expTrigCb = expTrigCb
+
+	local ExpTrigHeader = CreateFrame("Button", nil, TriggersFrame)
+	ExpTrigHeader:SetPoint("TOPLEFT", TriggerWordsHeader, "BOTTOMLEFT", 0, -50)
+	ExpTrigHeader:SetText("Generated\nTriggers")
+	ExpTrigHeader:SetSize(70, 30)
+	local ExpTrigHeaderText = ExpTrigHeader:GetFontString()
+	ExpTrigHeaderText:SetFont(peFontString, FontSize, "")
+	ExpTrigHeader:SetNormalFontObject("GameFontHighlight")
+	ExpTrigHeader:SetHighlightFontObject("GameFontHighlight")
+	ExpTrigHeader:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Generated Triggers")
+		GameTooltip:AddLine("Requests for enchants this character has learned, read only, checked after your own Trigger Words.", 1, 1, 1)
+		GameTooltip:AddLine("With 'Build specific triggers list for favorite enchants' on, your favorites are in Enchant Specific Triggers instead.", 1, 1, 1)
+		GameTooltip:AddLine("Only phrases that cannot also mean an enchant you have not learned: if it is not sure, it does not trigger.", 1, 1, 1)
+		GameTooltip:AddLine("They are not saved into your Trigger Words, and your Filtered Words still win.", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	ExpTrigHeader:SetScript("OnLeave", function(self)
+		GameTooltip:Hide()
+	end)
+
+	local ExpTrigScrollBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
+	ExpTrigScrollBg:SetSize(610, 55)
+	ExpTrigScrollBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	ExpTrigScrollBg:SetPoint("TOP", TriggerScrollFrame, "BOTTOM", 0, -25)
+	local ExpTrigScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersExpTriggersScrollFrame", TriggersFrame,
+		"UIPanelScrollFrameTemplate")
+	ExpTrigScrollFrame:SetSize(602, 47)
+	ExpTrigScrollFrame:SetPoint("TOPLEFT", ExpTrigScrollBg, "TOPLEFT", 4, -4)
+	local expTrigChild = CreateFrame("Frame", nil, ExpTrigScrollFrame)
+	expTrigChild:SetSize(602, 45)
+	ExpTrigScrollFrame:SetScrollChild(expTrigChild)
+	local expTrigBar = ExpTrigScrollFrame.ScrollBar
+	expTrigBar:GetThumbTexture():SetTexture(nil)
+	for _, button in ipairs({ expTrigBar.ScrollUpButton, expTrigBar.ScrollDownButton }) do
+		button:GetNormalTexture():SetTexture(nil)
+		button:GetPushedTexture():SetTexture(nil)
+		button:GetDisabledTexture():SetTexture(nil)
+		button:GetHighlightTexture():SetTexture(nil)
+	end
+	local ExpTrigText = expTrigChild:CreateFontString(nil, "OVERLAY")
+	ExpTrigText:SetFontObject("GameFontHighlight")
+	ExpTrigText:SetPoint("TOPLEFT", expTrigChild, "TOPLEFT", 0, 0)
+	ExpTrigText:SetWidth(595)
+	ExpTrigText:SetJustifyH("LEFT")
+	ExpTrigText:SetJustifyV("TOP")
+	ExpTrigText:SetWordWrap(true)
+	TriggersFrame.ExpTrigText = ExpTrigText
+	TriggersFrame.expTrigChild = expTrigChild
+	TriggersFrame.expTrigParts = { ExpTrigHeader, ExpTrigScrollBg, ExpTrigScrollFrame }
 
 	local InvWordsHeader = CreateFrame("Button", nil, TriggersFrame)
 	InvWordsHeader:SetPoint("TOPLEFT", TriggerWordsHeader, "BOTTOMLEFT", 0, -50)
@@ -8344,7 +8717,7 @@ function ProEnchantersCreateTriggersFrame()
 		filtercheck, printout = PEfilterCheck(msg, author2)
 
 		if filtercheck == "nofilter" then
-			for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+			for _, tword in ipairs(PEGetTriggerWordList()) do
 				trigger = tword
 				finalcheck, printout, tfound, breakloop = PEMsgCheck(msg, author2, tword)
 
@@ -8362,7 +8735,20 @@ function ProEnchantersCreateTriggersFrame()
 		end
 
 		--print(finalcheck)
-		if finalcheck == "passed" then
+		if finalcheck == "passed" and (trigger == PE_SPECIFIC_TRIGGER_WORD or trigger == PE_EXP_TRIGGER_WORD) then
+			-- Enchant Specific Triggers / Generated Triggers: tfound names the word (and the enchant)
+			local text = "All checks passed on " .. tfound .. "\nContinuing with potential customer invite or pop-up"
+			if trigger == PE_SPECIFIC_TRIGGER_WORD then
+				local row = PEMatchEnchantTrigger(msg, author2)
+				if row then
+					local shownName = (author ~= "" and author) or "Customer"
+					text = text .. "\n" .. GREY .. "They are whispered: " .. ColorClose ..
+						PEFillEnchantTriggerMessage(row.message, shownName, row.enchant) .. "\n" .. GREY ..
+						"and " .. CombinedEnchants[row.enchant].name .. " is added to their work order." .. ColorClose
+				end
+			end
+			TestResponseTxt:SetText(text)
+		elseif finalcheck == "passed" then
 			msg2 = string.gsub(msg2, trigger, GREEN .. "*" .. ColorClose .. trigger, 1)
 			TestResponseTxt:SetText("All checks passed on trigger: " .. GREEN .. trigger .. ColorClose .. ", continuing with potential customer invite or pop-up\n".. GREY .. "--\n" .. ColorClose .. msg2)
 		elseif filtercheck == "senderfound" then
@@ -8415,6 +8801,23 @@ function ProEnchantersCreateTriggersFrame()
 	end)
 
 
+	-- Enchant Specific Triggers: opens its own window (its back button returns here).
+	-- Sits above the right end of the Trigger Words box, on the first experimental triggers checkbox's line.
+	local enchantTriggersButton = CreateFrame("Button", nil, TriggersFrame)
+	enchantTriggersButton:SetSize(170, 22)
+	enchantTriggersButton:SetPoint("BOTTOMRIGHT", TriggerScrollBg, "TOPRIGHT", 0, 29)
+	local enchantTriggersButtonBg = enchantTriggersButton:CreateTexture(nil, "BACKGROUND")
+	enchantTriggersButtonBg:SetColorTexture(unpack(ButtonStandardAndThumb))
+	enchantTriggersButtonBg:SetAllPoints(enchantTriggersButton)
+	enchantTriggersButton:SetText("Enchant Specific Triggers")
+	enchantTriggersButton:GetFontString():SetFont(peFontString, FontSize, "")
+	enchantTriggersButton:SetNormalFontObject("GameFontHighlight")
+	enchantTriggersButton:SetHighlightFontObject("GameFontNormal")
+	enchantTriggersButton:SetScript("OnClick", function()
+		PEOpenEnchantTriggers()
+	end)
+	TriggersFrame.enchantTriggersButton = enchantTriggersButton
+
 	local closeButton2 = CreateFrame("Button", nil, TriggersFrame)
 	closeButton2:SetSize(50, 25)                                   -- Adjust size as needed
 	closeButton2:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0) -- Adjust position as needed
@@ -8464,8 +8867,47 @@ function ProEnchantersCreateTriggersFrame()
 	helpReminderHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 5)
 	helpReminderHeader:SetText(STEELBLUE .. "Thanks for using Pro Enchanters!" .. ColorClose)
 
+	-- Layout: the two Experimental boxes show only when their options are on, the rest moves up when hidden.
+	-- Heights: 450 the original window, +52 the two triggers checkbox rows, +128 the filters box, +76 the triggers box.
+	function TriggersFrame.Relayout()
+		local filtersOn = ProEnchantersOptions["ExpCityFilters"] == true or ProEnchantersOptions["ExpUnlearnedFilters"] == true
+		local triggersOn = ProEnchantersOptions["ExpLearnedTriggers"] == true or ProEnchantersOptions["ExpFavoriteTriggers"] == true
+		for _, part in ipairs(TriggersFrame.expParts) do
+			part:SetShown(filtersOn)
+		end
+		for _, part in ipairs(TriggersFrame.expTrigParts) do
+			part:SetShown(triggersOn)
+		end
+		TriggerWordsHeader:ClearAllPoints()
+		TriggerScrollBg:ClearAllPoints()
+		if filtersOn then
+			TriggerWordsHeader:SetPoint("TOPLEFT", ExpFiltersHeader, "BOTTOMLEFT", 0, -97)
+			TriggerScrollBg:SetPoint("TOP", ExpScrollFrame, "BOTTOM", 0, -77)
+		else
+			TriggerWordsHeader:SetPoint("TOPLEFT", FilteredWordsHeader, "BOTTOMLEFT", 0, -122)
+			TriggerScrollBg:SetPoint("TOP", FilteredScrollFrame, "BOTTOM", 0, -77)
+		end
+		InvWordsHeader:ClearAllPoints()
+		InvScrollBg:ClearAllPoints()
+		if triggersOn then
+			InvWordsHeader:SetPoint("TOPLEFT", ExpTrigHeader, "BOTTOMLEFT", 0, -45)
+			InvScrollBg:SetPoint("TOP", ExpTrigScrollFrame, "BOTTOM", 0, -25)
+		else
+			InvWordsHeader:SetPoint("TOPLEFT", TriggerWordsHeader, "BOTTOMLEFT", 0, -50)
+			InvScrollBg:SetPoint("TOP", TriggerScrollFrame, "BOTTOM", 0, -25)
+		end
+		local height = 450 + 52 + (filtersOn and 128 or 0) + (triggersOn and 76 or 0)
+		TriggersFrame:SetHeight(height)
+		bgTexture:SetHeight(height - 25)
+	end
+
 	-- TriggersFrame On Show Script
 	TriggersFrame:SetScript("OnShow", function()
+		expCityCb:SetChecked(ProEnchantersOptions["ExpCityFilters"] == true)
+		expEnchantCb:SetChecked(ProEnchantersOptions["ExpUnlearnedFilters"] == true)
+		expTrigCb:SetChecked(ProEnchantersOptions["ExpLearnedTriggers"] == true)
+		expFavCb:SetChecked(ProEnchantersOptions["ExpFavoriteTriggers"] == true)
+		PEUpdateExperimentalText()
 		TriggerWordsEditBox:SetText(SetTriggerEditBox())
 		FilteredWordsEditBox:SetText(SetFilteredEditBox())
 		InvWordsEditBox:SetText(SetInvEditBox()) -- was missing: the box kept whatever was typed last (blank after clearing it)
@@ -8503,9 +8945,881 @@ function ProEnchantersCreateTriggersFrame()
 			table.insert(ProEnchantersOptions.invwords, word)
 		end
 		InvWordsEditBox:ClearFocus()
+		-- words with an unfinished special character are skipped when checking messages: say so
+		PEWarnBadWords("trigger", ProEnchantersOptions.triggerwords)
+		PEWarnBadWords("filter", ProEnchantersOptions.filteredwords)
 	end)
 
 	return TriggersFrame
+end
+
+-- The read-only Experimental filters box in the Triggers and Filters window
+function PEUpdateExperimentalText()
+	local frame = ProEnchantersTriggersFrame
+	if not (frame and frame.ExpFiltersText) then
+		return
+	end
+	local cityOn = ProEnchantersOptions["ExpCityFilters"] == true
+	local enchantOn = ProEnchantersOptions["ExpUnlearnedFilters"] == true
+	local lines = {}
+	if frame.Relayout then
+		frame.Relayout()
+	end
+	-- experimental triggers box
+	if frame.ExpTrigText then
+		local learnedOn = ProEnchantersOptions["ExpLearnedTriggers"] == true
+		local favoritesOn = ProEnchantersOptions["ExpFavoriteTriggers"] == true
+		if favoritesOn then
+			-- favorites are in Enchant Specific Triggers; the box lists only the other learned enchants
+			PE_FAV_TRIGGER_CACHE.checkedAt = nil
+			local favorites = PEGetLearnedFavoriteKeys()
+			if learnedOn then
+				local skip = {}
+				for _, key in ipairs(favorites) do
+					skip[key] = true
+				end
+				local list, covered = PEBuildLearnedTriggerPhrases(skip)
+				frame.ExpTrigText:SetText(ORANGE .. "Check Enchant Specific Triggers for favorited enchants, other learned (" ..
+					covered .. " enchants):" .. ColorClose .. " " .. table.concat(list, ", "))
+			else
+				frame.ExpTrigText:SetText(ORANGE .. "Check Enchant Specific Triggers for favorited enchants (" ..
+					#favorites .. " enchants)." .. ColorClose)
+			end
+			frame.expTrigChild:SetHeight(math.max(45, (frame.ExpTrigText:GetStringHeight() or 0) + 4))
+		elseif learnedOn then
+			PE_EXT_CACHE.checkedAt = nil
+			local triggers = PEGetExperimentalTriggers()
+			if #triggers.list == 0 then
+				frame.ExpTrigText:SetText(ORANGE .. "Learned:" .. ColorClose .. GREY ..
+					" no enchants known yet on this character." .. ColorClose)
+			else
+				frame.ExpTrigText:SetText(ORANGE .. "Learned (" .. triggers.covered .. " enchants):" .. ColorClose ..
+					" " .. table.concat(triggers.list, ", "))
+			end
+			frame.expTrigChild:SetHeight(math.max(45, (frame.ExpTrigText:GetStringHeight() or 0) + 4))
+		else
+			frame.ExpTrigText:SetText("")
+		end
+	end
+	if not cityOn and not enchantOn then
+		frame.ExpFiltersText:SetText("")
+		return
+	else
+		PE_EXP_CACHE.checkedAt = nil -- the window always shows the current filters
+		local cache = PEGetExperimentalFilters()
+		if cityOn then
+			if not cache.here then
+				table.insert(lines, ORANGE .. "Other cities:" .. ColorClose .. GREY ..
+					" waiting until you are in a major city." .. ColorClose)
+			else
+				local names = {}
+				for _, city in ipairs(cache.others or {}) do
+					table.insert(names, city.name)
+				end
+				table.insert(lines, ORANGE .. "Other cities (you are in " .. cache.here.name .. ", filtering " ..
+					table.concat(names, ", ") .. "):" .. ColorClose .. " " .. table.concat(cache.cityList, ", "))
+			end
+		end
+		if enchantOn then
+			if #cache.enchantList == 0 then
+				table.insert(lines, ORANGE .. "Not learned:" .. ColorClose .. GREY ..
+					" this character knows every enchant." .. ColorClose)
+			else
+				table.insert(lines, ORANGE .. "Not learned (" .. cache.covered .. " enchants):" .. ColorClose .. " " ..
+					table.concat(cache.enchantList, ", "))
+			end
+		end
+	end
+	frame.ExpFiltersText:SetText(table.concat(lines, "\n"))
+	frame.expScrollChild:SetHeight(math.max(45, (frame.ExpFiltersText:GetStringHeight() or 0) + 4))
+end
+
+-- Ignored Players window: one box of player names, separated by commas
+function ProEnchantersCreateIgnoredPlayersFrame()
+	local IgnoredFrame = CreateFrame("Frame", "ProEnchantersIgnoredPlayersFrame", UIParent, "BackdropTemplate")
+	IgnoredFrame:SetFrameStrata("FULLSCREEN")
+	IgnoredFrame:SetSize(800, 360)
+	IgnoredFrame:SetPoint("TOP", 0, -300)
+	IgnoredFrame:SetMovable(true)
+	IgnoredFrame:EnableMouse(true)
+	IgnoredFrame:RegisterForDrag("LeftButton")
+	IgnoredFrame:SetScript("OnDragStart", IgnoredFrame.StartMoving)
+	IgnoredFrame:SetScript("OnDragStop", function()
+		IgnoredFrame:StopMovingOrSizing()
+	end)
+	IgnoredFrame:SetBackdrop({
+		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
+		edgeSize = 1,                        -- Border thickness
+	})
+	IgnoredFrame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+	IgnoredFrame:Hide()
+
+	local bgTexture = IgnoredFrame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
+	bgTexture:SetSize(800, 335)
+	bgTexture:SetPoint("TOP", IgnoredFrame, "TOP", 0, -25)
+
+	local titleBg = IgnoredFrame:CreateTexture(nil, "BACKGROUND")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
+	titleBg:SetSize(800, 25)
+	titleBg:SetPoint("TOP", IgnoredFrame, "TOP", 0, 0)
+
+	local titleHeader = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	titleHeader:SetFontObject(UIFontBasic)
+	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
+	titleHeader:SetText("Pro Enchanters Ignored Players")
+
+	local InstructionsHeader = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	InstructionsHeader:SetFontObject(UIFontBasic)
+	InstructionsHeader:SetPoint("TOP", titleBg, "BOTTOM", 0, -5)
+	InstructionsHeader:SetText(
+		"Add player names below separated by commas, example: Effin Sham, Tree Boggler" ..
+		"\nMessages from these players are never treated as potential customers, and whispering you an invite word does not invite them." ..
+		"\nNames can be typed in any case, \"EFFIN SHAM\", \"Effin Sham\" and \"effin sham\" are the same player. Temp ignored players also show here until your next login.")
+
+	-- Use Global Ignore List (off by default)
+	local useGilCb = CreateFrame("CheckButton", nil, IgnoredFrame, "ChatConfigCheckButtonTemplate")
+	useGilCb:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 126, -191)
+	useGilCb:SetSize(24, 24)
+	useGilCb:SetHitRectInsets(0, 0, 0, 0)
+	local useGilText = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	useGilText:SetFontObject(UIFontBasic)
+	useGilText:SetPoint("LEFT", useGilCb, "RIGHT", 4, 1)
+	useGilText:SetText("Use Global Ignore List (players on its ignore list are ignored here too)")
+	IgnoredFrame.useGilCb = useGilCb
+
+	-- Make temp ignores permanent (off by default)
+	local permanentCb = CreateFrame("CheckButton", nil, IgnoredFrame, "ChatConfigCheckButtonTemplate")
+	permanentCb:SetPoint("TOPLEFT", useGilCb, "BOTTOMLEFT", 0, -2)
+	permanentCb:SetSize(24, 24)
+	permanentCb:SetHitRectInsets(0, 0, 0, 0)
+	local permanentText = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	permanentText:SetFontObject(UIFontBasic)
+	permanentText:SetPoint("LEFT", permanentCb, "RIGHT", 4, 1)
+	permanentText:SetText("Make temp ignores permanent (right-click menu, popup Ignore and /peignore add players here for good)")
+	IgnoredFrame.permanentCb = permanentCb
+
+	-- Global Ignore List's players (read only: edit them in Global Ignore List)
+	local gilNamesText = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	gilNamesText:SetFontObject(UIFontBasic)
+	gilNamesText:SetPoint("TOPLEFT", permanentCb, "BOTTOMLEFT", 6, -8)
+	gilNamesText:SetWidth(610)
+	gilNamesText:SetJustifyH("LEFT")
+	gilNamesText:SetWordWrap(true)
+	IgnoredFrame.gilNamesText = gilNamesText
+
+	useGilCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["UseGlobalIgnoreList"] = self:GetChecked() and true or false
+		PEUpdateGlobalIgnoreText()
+	end)
+	permanentCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["PermanentIgnores"] = self:GetChecked() and true or false
+	end)
+
+	local IgnoredHeader = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	IgnoredHeader:SetFontObject(UIFontBasic)
+	IgnoredHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -85)
+	IgnoredHeader:SetText("Ignored Players:")
+
+	local IgnoredScrollBg = IgnoredFrame:CreateTexture(nil, "OVERLAY")
+	IgnoredScrollBg:SetSize(610, 110)
+	IgnoredScrollBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	IgnoredScrollBg:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 130, -75)
+
+	local IgnoredScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersIgnoredPlayersScrollFrame", IgnoredFrame,
+		"UIPanelScrollFrameTemplate")
+	IgnoredScrollFrame:SetSize(602, 102)
+	IgnoredScrollFrame:SetPoint("TOPLEFT", IgnoredScrollBg, "TOPLEFT", 4, -4)
+
+	local scrollChild = CreateFrame("Frame", nil, IgnoredScrollFrame)
+	scrollChild:SetSize(602, 100)
+	IgnoredScrollFrame:SetScrollChild(scrollChild)
+
+	local scrollBar = IgnoredScrollFrame.ScrollBar
+	scrollBar:GetThumbTexture():SetTexture(nil)
+	for _, button in ipairs({ scrollBar.ScrollUpButton, scrollBar.ScrollDownButton }) do
+		button:GetNormalTexture():SetTexture(nil)
+		button:GetPushedTexture():SetTexture(nil)
+		button:GetDisabledTexture():SetTexture(nil)
+		button:GetHighlightTexture():SetTexture(nil)
+	end
+
+	local IgnoredEditBox = CreateFrame("EditBox", "ProEnchantersIgnoredPlayersEditBox", scrollChild)
+	IgnoredEditBox:SetSize(602, 20)
+	IgnoredEditBox:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, 0)
+	IgnoredEditBox:SetPoint("BOTTOMRIGHT", scrollChild, "BOTTOMRIGHT", 0, 0)
+	IgnoredEditBox:SetAutoFocus(false)
+	IgnoredEditBox:SetMultiLine(true)
+	IgnoredEditBox:EnableMouse(true)
+	IgnoredEditBox:SetFontObject("GameFontHighlight")
+	IgnoredEditBox:SetText(SetIgnoredPlayersEditBox())
+	-- saves as you type, like the other word lists
+	IgnoredEditBox:SetScript("OnTextChanged", function(self, userInput)
+		scrollChild:SetHeight(IgnoredEditBox:GetHeight())
+		if userInput then
+			PESetIgnoredPlayersFromText(IgnoredEditBox:GetText())
+		end
+	end)
+	IgnoredEditBox:SetScript("OnEnterPressed", function()
+		PESetIgnoredPlayersFromText(IgnoredEditBox:GetText())
+		IgnoredEditBox:ClearFocus()
+	end)
+	IgnoredEditBox:SetScript("OnEscapePressed", function()
+		PESetIgnoredPlayersFromText(IgnoredEditBox:GetText())
+		IgnoredEditBox:ClearFocus()
+	end)
+	IgnoredFrame.IgnoredPlayers = IgnoredEditBox
+
+	local closeBg = IgnoredFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	closeBg:SetSize(800 - 2, 24)
+	closeBg:SetPoint("BOTTOMLEFT", IgnoredFrame, "BOTTOMLEFT", 1, 1)
+
+	local closeButton = CreateFrame("Button", nil, IgnoredFrame)
+	closeButton:SetSize(50, 25)
+	closeButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
+	closeButton:SetText("Close")
+	local closeButtonText = closeButton:GetFontString()
+	closeButtonText:SetFont(peFontString, FontSize, "")
+	closeButton:SetNormalFontObject("GameFontHighlight")
+	closeButton:SetHighlightFontObject("GameFontNormal")
+	closeButton:SetScript("OnClick", function()
+		IgnoredFrame:Hide()
+		ProEnchantersOptionsFrame:Show()
+	end)
+
+	local helpReminderHeader = IgnoredFrame:CreateFontString(nil, "OVERLAY")
+	helpReminderHeader:SetFontObject(UIFontBasic)
+	helpReminderHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 5)
+	helpReminderHeader:SetText(STEELBLUE .. "Thanks for using Pro Enchanters!" .. ColorClose)
+
+	IgnoredFrame:SetScript("OnShow", function()
+		IgnoredEditBox:SetText(SetIgnoredPlayersEditBox())
+		useGilCb:SetChecked(ProEnchantersOptions["UseGlobalIgnoreList"] == true)
+		permanentCb:SetChecked(ProEnchantersOptions["PermanentIgnores"] == true)
+		PEUpdateGlobalIgnoreText()
+	end)
+	IgnoredFrame:SetScript("OnHide", function()
+		PESetIgnoredPlayersFromText(IgnoredEditBox:GetText())
+		IgnoredEditBox:ClearFocus()
+	end)
+
+	return IgnoredFrame
+end
+
+-- The read-only Global Ignore List line under the checkboxes
+function PEUpdateGlobalIgnoreText()
+	local frame = ProEnchantersIgnoredPlayersFrame
+	if not (frame and frame.gilNamesText) then
+		return
+	end
+	local _, names = PEGetGlobalIgnoreNames()
+	if not names then
+		frame.gilNamesText:SetText(GREY .. "Global Ignore List is not installed." .. ColorClose)
+		return
+	end
+	if ProEnchantersOptions["UseGlobalIgnoreList"] ~= true then
+		frame.gilNamesText:SetText(GREY .. "Global Ignore List has " .. #names .. " player" .. (#names == 1 and "" or "s") ..
+			" ignored, tick the box above to ignore them here too." .. ColorClose)
+		return
+	end
+	-- as many names as fit in a few lines, then "+N more"
+	local shown, length = {}, 0
+	for _, name in ipairs(names) do
+		if length + #name + 2 > 330 then
+			break
+		end
+		table.insert(shown, name)
+		length = length + #name + 2
+	end
+	local more = #names - #shown
+	frame.gilNamesText:SetText("From Global Ignore List (" .. #names .. ", edit them there): " ..
+		(#names == 0 and "none" or table.concat(shown, ", ")) ..
+		(more > 0 and (" +" .. more .. " more") or ""))
+end
+
+-- ---------------------------------------------------------------------------
+-- Enchant Specific Triggers window (button in Triggers and Filters)
+-- One row per enchant: the learned enchant, the message the customer gets, and the words that ask for it.
+-- The rows live in ProEnchantersOptions.enchantTriggers, the matching is in the Helper file
+-- (PEMatchEnchantTrigger, PEInviteMessageFor, PEApplySpecificPending).
+-- ---------------------------------------------------------------------------
+PE_SPECIFIC_SUGGEST_MAX = 8
+
+-- The search list under an enchant box: learned enchants containing the typed words, click one to fill it in
+function PECreateEnchantSuggestFrame()
+	local list = CreateFrame("Frame", "ProEnchantersEnchantSuggestFrame", UIParent, "BackdropTemplate")
+	list:SetFrameStrata("TOOLTIP")
+	list:SetSize(300, 10)
+	list:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+	list:SetBackdropBorderColor(unpack(BorderColorOpaque))
+	local bg = list:CreateTexture(nil, "BACKGROUND")
+	bg:SetColorTexture(unpack(TopBarColorOpaque))
+	bg:SetAllPoints(list)
+	list:Hide()
+	list.buttons = {}
+	for i = 1, PE_SPECIFIC_SUGGEST_MAX do
+		local button = CreateFrame("Button", nil, list)
+		button:SetSize(296, 18)
+		button:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -2 - (i - 1) * 18)
+		-- hover colour behind the name (a HIGHLIGHT layer texture would be drawn over the text)
+		local highlight = button:CreateTexture(nil, "BACKGROUND")
+		highlight:SetColorTexture(unpack(ButtonHighlight))
+		highlight:SetAllPoints(button)
+		highlight:Hide()
+		button.highlight = highlight
+		button:SetScript("OnEnter", function()
+			highlight:Show()
+		end)
+		button:SetScript("OnLeave", function()
+			highlight:Hide()
+		end)
+		local text = button:CreateFontString(nil, "OVERLAY")
+		text:SetFontObject("GameFontHighlight")
+		text:SetFont(peFontString, FontSize, "")
+		text:SetPoint("LEFT", button, "LEFT", 4, 0)
+		text:SetJustifyH("LEFT")
+		button.text = text
+		button:SetScript("OnClick", function(self)
+			local owner = list.owner
+			highlight:Hide()
+			list:Hide()
+			if owner and self.key then
+				owner:SetText(CombinedEnchants[self.key].name)
+				owner:ClearFocus()
+				if owner.onPick then
+					owner.onPick(self.key)
+				end
+			end
+		end)
+		button:Hide()
+		list.buttons[i] = button
+	end
+	function list.ShowFor(box)
+		local keys = PESearchLearnedEnchants(box:GetText(), PE_SPECIFIC_SUGGEST_MAX)
+		if #keys == 0 then
+			list:Hide()
+			return
+		end
+		list.owner = box
+		for i, button in ipairs(list.buttons) do
+			local key = keys[i]
+			button.key = key
+			if key then
+				button.text:SetText(CombinedEnchants[key].name)
+				button:Show()
+			else
+				button:Hide()
+			end
+		end
+		list:SetHeight(4 + #keys * 18)
+		list:ClearAllPoints()
+		list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -5, -2)
+		list:Show()
+	end
+	return list
+end
+
+-- Colours an enchant box: green for a learned enchant, red for anything else
+function PEColorEnchantBox(box)
+	local key = PEFindEnchantKeyByName(box:GetText())
+	if key and PEIsEnchantLearned(key) then
+		box:SetTextColor(0.4, 1, 0.4)
+		return key
+	end
+	if box:GetText() == "" then
+		box:SetTextColor(1, 1, 1)
+	else
+		box:SetTextColor(1, 0.35, 0.35)
+	end
+	return nil
+end
+
+-- Checks a row before saving. Returns the enchant key, or nil and why not.
+function PECheckEnchantTriggerRow(enchantText, skipIndex)
+	local key = PEFindEnchantKeyByName(enchantText)
+	if not key then
+		return nil, "\"" .. tostring(enchantText) .. "\" is not an enchant, type part of its name and pick it from the list"
+	end
+	if not PEIsEnchantLearned(key) then
+		return nil, CombinedEnchants[key].name .. " is not learned on this character"
+	end
+	for i, row in ipairs(PEGetEnchantTriggers()) do
+		if i ~= skipIndex and row.enchant == key then
+			return nil, CombinedEnchants[key].name .. " already has a line, change that one instead"
+		end
+	end
+	return key
+end
+
+-- Whispers are capped at 255 characters: warn when the message, filled in, would be longer
+function PEWarnEnchantTriggerLength(message, key)
+	local filled = PEFillEnchantTriggerMessage(message, "Longername Lastname", key)
+	if string.len(filled) > 255 then
+		print(YELLOW .. "Pro Enchanters: the message for " .. CombinedEnchants[key].name .. " is " ..
+			string.len(filled) .. " characters once filled in, whispers stop at 255. Shorten it a little." .. ColorClose)
+	end
+end
+
+-- Words with an unfinished special character are skipped when matching: say so every time one is saved
+function PEWarnBadEnchantTriggerWords(words)
+	for _, word in ipairs(words or {}) do
+		if PEIsBadTriggerWord(word) then
+			PE_BAD_WORD_WARNED["trigger|" .. word] = nil
+			PEWarnBadWord("trigger", word)
+		end
+	end
+end
+
+function ProEnchantersCreateEnchantTriggersFrame()
+	local W, H = 800, 430
+	local frame = CreateFrame("Frame", "ProEnchantersEnchantTriggersFrame", UIParent, "BackdropTemplate")
+	frame:SetFrameStrata("FULLSCREEN")
+	frame:SetSize(W, H)
+	frame:SetPoint("TOP", 0, -300)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", frame.StartMoving)
+	frame:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+	end)
+	frame:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+	frame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+	frame:Hide()
+
+	local bgTexture = frame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
+	bgTexture:SetSize(W, H - 25)
+	bgTexture:SetPoint("TOP", frame, "TOP", 0, -25)
+
+	local titleBg = frame:CreateTexture(nil, "BACKGROUND")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
+	titleBg:SetSize(W, 25)
+	titleBg:SetPoint("TOP", frame, "TOP", 0, 0)
+
+	local titleHeader = frame:CreateFontString(nil, "OVERLAY")
+	titleHeader:SetFontObject(UIFontBasic)
+	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
+	titleHeader:SetText("Pro Enchanters Settings  >  Triggers and Filters  >  Enchant Specific Triggers")
+
+	local instructions = frame:CreateFontString(nil, "OVERLAY")
+	instructions:SetFontObject(UIFontBasic)
+	instructions:SetPoint("TOP", titleBg, "BOTTOM", 0, -6)
+	instructions:SetWidth(W - 40)
+	instructions:SetText(DARKORANGE ..
+		"Type part of a learned enchant's name and click it in the list, then the message and the trigger words (separated by commas).\n" ..
+		"In the message CUSTOMER becomes their name and ENCHANT the enchant's link. These words are checked before your Trigger Words,\n" ..
+		"and the enchant is added to the customer's work order when it opens. Right-click it in the trade window to take it off again." ..
+		ColorClose)
+
+	-- Column headers
+	local columns = { { x = 15, w = 220, text = "Enchant (learned)" }, { x = 250, w = 290, text = "Message" },
+		{ x = 555, w = 160, text = "Trigger Words" } }
+	local headerY = -88
+	for _, column in ipairs(columns) do
+		local header = frame:CreateFontString(nil, "OVERLAY")
+		header:SetFontObject(UIFontBasic)
+		header:SetPoint("TOPLEFT", frame, "TOPLEFT", column.x, headerY)
+		header:SetText(column.text)
+	end
+
+	local suggest = ProEnchantersEnchantSuggestFrame or PECreateEnchantSuggestFrame()
+	frame:HookScript("OnHide", function()
+		suggest:Hide()
+	end)
+
+	-- An enchant box lost focus: close its search list a moment later (not while the mouse is on the list,
+	-- so a slow click on a name still counts), then run after()
+	local function whenListDone(box, after)
+		C_Timer.After(0.2, function()
+			if box:HasFocus() then
+				return
+			end
+			if suggest:IsShown() and suggest.owner == box and suggest:IsMouseOver() == true then
+				whenListDone(box, after)
+				return
+			end
+			if suggest.owner == box then
+				suggest:Hide()
+			end
+			if after then
+				after()
+			end
+		end)
+	end
+
+	-- Edit box with the template's look; enchant boxes get the search list
+	local function makeBox(parent, x, y, width, anchor)
+		local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+		box:SetSize(width, 20)
+		box:SetPoint("TOPLEFT", anchor or parent, "TOPLEFT", x, y)
+		box:SetAutoFocus(false)
+		box:SetFontObject("GameFontHighlight")
+		box:SetMaxLetters(255)
+		return box
+	end
+	local function makeEnchantBox(parent, x, y, anchor)
+		local box = makeBox(parent, x, y, columns[1].w, anchor)
+		box:SetScript("OnTextChanged", function(self, userInput)
+			PEColorEnchantBox(self)
+			if userInput and self:HasFocus() then
+				suggest.ShowFor(self)
+			end
+		end)
+		box:SetScript("OnEditFocusGained", function(self)
+			suggest.ShowFor(self)
+		end)
+		box:SetScript("OnEscapePressed", function(self)
+			suggest:Hide()
+			self:ClearFocus()
+		end)
+		return box
+	end
+	local function makeButton(parent, text, width)
+		local button = CreateFrame("Button", nil, parent)
+		button:SetSize(width, 20)
+		local bg = button:CreateTexture(nil, "BACKGROUND")
+		bg:SetColorTexture(unpack(ButtonStandardAndThumb))
+		bg:SetAllPoints(button)
+		button:SetText(text)
+		button:GetFontString():SetFont(peFontString, FontSize, "")
+		button:SetNormalFontObject("GameFontHighlight")
+		button:SetHighlightFontObject("GameFontNormal")
+		return button
+	end
+
+	-- New line
+	local newEnchant = makeEnchantBox(frame, columns[1].x + 5, headerY - 18)
+	local newMsg = makeBox(frame, columns[2].x + 5, headerY - 18, columns[2].w)
+	local newTrig = makeBox(frame, columns[3].x + 5, headerY - 18, columns[3].w)
+	newMsg:SetText(PE_SPECIFIC_DEFAULT_MSG)
+	local addButton = makeButton(frame, "Add", 45)
+	addButton:SetPoint("LEFT", newTrig, "RIGHT", 8, 0)
+	frame.newEnchant, frame.newMsg, frame.newTrig, frame.addButton = newEnchant, newMsg, newTrig, addButton
+
+	local existingHeader = frame:CreateFontString(nil, "OVERLAY")
+	existingHeader:SetFontObject(UIFontBasic)
+	existingHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 15, headerY - 52)
+	existingHeader:SetText("Existing Enchant Triggers (Enter saves a line, clearing its enchant and trigger words or X removes it)")
+
+	-- Scroll frame for the saved lines
+	local scrollTop = headerY - 70
+	local scrollHeight = H + scrollTop - 30
+	local scrollFrame = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+	scrollFrame:SetSize(W - 25, scrollHeight)
+	scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, scrollTop)
+	local scrollBg = frame:CreateTexture(nil, "ARTWORK")
+	scrollBg:SetColorTexture(unpack(ButtonDisabled))
+	scrollBg:SetSize(20, scrollHeight)
+	scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, scrollTop)
+	local scrollBar = scrollFrame.ScrollBar
+	if scrollBar then
+		local thumb = scrollBar.GetThumbTexture and scrollBar:GetThumbTexture()
+		if thumb then
+			thumb:SetTexture(nil)
+			thumb:SetColorTexture(unpack(ButtonStandardAndThumb))
+			thumb:SetSize(18, 27)
+		end
+		for _, arrow in ipairs({ scrollBar.ScrollUpButton, scrollBar.ScrollDownButton }) do
+			if arrow then
+				arrow:GetNormalTexture():SetColorTexture(unpack(ButtonStandardAndThumb))
+				arrow:GetPushedTexture():SetColorTexture(unpack(ButtonPushed))
+				arrow:GetDisabledTexture():SetColorTexture(unpack(ButtonDisabled))
+				arrow:GetHighlightTexture():SetColorTexture(unpack(ButtonHighlight))
+				local arrowText = arrow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+				arrowText:SetText("-")
+				arrowText:SetFont(peFontString, FontSize, "")
+				arrowText:SetPoint("CENTER", arrow, "CENTER", 0, 0)
+			end
+		end
+	end
+	local scrollChild = CreateFrame("Frame")
+	scrollChild:SetSize(W - 25, scrollHeight)
+	scrollFrame:SetScrollChild(scrollChild)
+	frame.scrollChild = scrollChild
+
+	local emptyText = scrollChild:CreateFontString(nil, "OVERLAY")
+	emptyText:SetFontObject(UIFontBasic)
+	emptyText:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 15, -8)
+	emptyText:SetText(GRAY .. "None yet. Example: Enchant Weapon - Fiery Weapon, the message above, trigger words: fiery, firey weap" .. ColorClose)
+	frame.emptyText = emptyText
+
+	-- Lines generated for your favorites (Experimental option in Triggers and Filters): read only
+	local generatedText = scrollChild:CreateFontString(nil, "OVERLAY")
+	generatedText:SetFontObject("GameFontHighlight")
+	generatedText:SetFont(peFontString, FontSize, "")
+	generatedText:SetWidth(W - 70)
+	generatedText:SetJustifyH("LEFT")
+	generatedText:SetJustifyV("TOP")
+	generatedText:SetWordWrap(true)
+	generatedText:Hide()
+	frame.generatedText = generatedText
+
+	frame.rows = {}
+
+	-- Saved line -> its boxes
+	local function fillRow(widgets, row)
+		local info = row.enchant and CombinedEnchants[row.enchant]
+		widgets.enchant:SetText(info and info.name or tostring(row.enchant or ""))
+		widgets.msg:SetText(row.message or PE_SPECIFIC_DEFAULT_MSG)
+		widgets.trig:SetText(table.concat(row.triggers or {}, ", "))
+		widgets.enchant:SetCursorPosition(0)
+		widgets.msg:SetCursorPosition(0)
+		widgets.trig:SetCursorPosition(0)
+	end
+
+	-- Boxes -> saved line i. quiet: no messages (focus left the box). Returns true when saved.
+	local function saveRow(i, quiet)
+		local data = PEGetEnchantTriggers()
+		local row, widgets = data[i], frame.rows[i]
+		if not row or not widgets then
+			return false
+		end
+		local enchantText = widgets.enchant:GetText()
+		local triggers = PEParseEnchantTriggerWords(widgets.trig:GetText())
+		if string.match(enchantText, "^%s*$") and #triggers == 0 then
+			if not quiet then
+				table.remove(data, i)
+				frame.Refresh()
+			end
+			return false
+		end
+		local key, why = PECheckEnchantTriggerRow(enchantText, i)
+		if not key then
+			if not quiet then
+				print(YELLOW .. "Pro Enchanters: " .. why .. ColorClose)
+			end
+			return false
+		end
+		local message = widgets.msg:GetText()
+		if string.match(message, "^%s*$") then
+			message = PE_SPECIFIC_DEFAULT_MSG
+		end
+		local changed = row.enchant ~= key or row.message ~= message
+			or table.concat(row.triggers or {}, ",") ~= table.concat(triggers, ",")
+		row.enchant, row.message, row.triggers = key, message, triggers
+		if changed then
+			PEWarnEnchantTriggerLength(message, key)
+			PEWarnBadEnchantTriggerWords(triggers)
+		end
+		if not quiet then
+			fillRow(widgets, row)
+		end
+		return true
+	end
+
+	local function makeRow(i)
+		local y = -8 - (i - 1) * 26
+		local widgets = {}
+		widgets.enchant = makeEnchantBox(scrollChild, columns[1].x + 5, y)
+		widgets.msg = makeBox(scrollChild, columns[2].x + 5, y, columns[2].w)
+		widgets.trig = makeBox(scrollChild, columns[3].x + 5, y, columns[3].w)
+		widgets.delete = makeButton(scrollChild, "X", 24)
+		widgets.delete:SetPoint("LEFT", widgets.trig, "RIGHT", 8, 0)
+		widgets.delete:SetScript("OnClick", function()
+			local data = PEGetEnchantTriggers()
+			if data[widgets.index] then
+				table.remove(data, widgets.index)
+			end
+			frame.Refresh()
+		end)
+		widgets.enchant.onPick = function()
+			saveRow(widgets.index)
+		end
+		local order = { widgets.enchant, widgets.msg, widgets.trig }
+		for n, box in ipairs(order) do
+			box:SetScript("OnEnterPressed", function(self)
+				suggest:Hide()
+				self:ClearFocus()
+				saveRow(widgets.index)
+			end)
+			box:SetScript("OnTabPressed", function()
+				order[n % 3 + 1]:SetFocus()
+			end)
+		end
+		widgets.msg:SetScript("OnEditFocusLost", function()
+			saveRow(widgets.index, true)
+		end)
+		widgets.trig:SetScript("OnEditFocusLost", function()
+			saveRow(widgets.index, true)
+		end)
+		-- the enchant box waits a moment, so a click in the search list still counts
+		widgets.enchant:SetScript("OnEditFocusLost", function(self)
+			whenListDone(self, function()
+				if not saveRow(widgets.index, true) then
+					local row = PEGetEnchantTriggers()[widgets.index]
+					if row then
+						fillRow(widgets, row) -- not a learned enchant: back to the saved one
+					end
+				end
+			end)
+		end)
+		return widgets
+	end
+
+	function frame.Refresh()
+		local data = PEGetEnchantTriggers()
+		for i, row in ipairs(data) do
+			local widgets = frame.rows[i] or makeRow(i)
+			frame.rows[i] = widgets
+			widgets.index = i
+			fillRow(widgets, row)
+			for _, part in pairs({ widgets.enchant, widgets.msg, widgets.trig, widgets.delete }) do
+				part:Show()
+			end
+		end
+		for i = #data + 1, #frame.rows do
+			local widgets = frame.rows[i]
+			for _, part in pairs({ widgets.enchant, widgets.msg, widgets.trig, widgets.delete }) do
+				part:Hide()
+			end
+		end
+		emptyText:SetShown(#data == 0)
+		local used = 16 + math.max(#data, 1) * 26
+		if PEFavoriteTriggersOn() then
+			PE_FAV_TRIGGER_CACHE.checkedAt = nil
+			local cache = PEGetFavoriteTriggers()
+			local lines = { ORANGE .. "Generated for your favorite enchants (Experimental, read only, default message)." ..
+				" To change one, add your own line for it above:" .. ColorClose }
+			for _, row in ipairs(cache.rows) do
+				local words = #row.triggers > 0 and table.concat(row.triggers, ", ")
+					or (GREY .. "no words that only mean this enchant, add your own line for it" .. ColorClose)
+				table.insert(lines, GREEN .. CombinedEnchants[row.enchant].name .. ":" .. ColorClose .. " " .. words)
+			end
+			for _, key in ipairs(cache.own) do
+				table.insert(lines, GREEN .. CombinedEnchants[key].name .. ":" .. ColorClose .. GREY ..
+					" your own line above is used" .. ColorClose)
+			end
+			if #cache.rows + #cache.own == 0 then
+				table.insert(lines, GREY .. "No learned favorites yet: right-click enchants in the Enchants window to favorite them." .. ColorClose)
+			end
+			generatedText:SetText(table.concat(lines, "\n"))
+			generatedText:ClearAllPoints()
+			generatedText:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 15, -used)
+			generatedText:Show()
+			used = used + (generatedText:GetStringHeight() or 0) + 12
+		else
+			generatedText:Hide()
+		end
+		scrollChild:SetHeight(math.max(scrollHeight, used))
+	end
+
+	-- Adds the new line. Returns true when added.
+	function frame.AddNew()
+		suggest:Hide()
+		local key, why = PECheckEnchantTriggerRow(newEnchant:GetText())
+		if not key then
+			print(YELLOW .. "Pro Enchanters: " .. why .. ColorClose)
+			return false
+		end
+		local triggers = PEParseEnchantTriggerWords(newTrig:GetText())
+		if #triggers == 0 then
+			print(YELLOW .. "Pro Enchanters: add at least one trigger word for " .. CombinedEnchants[key].name .. ColorClose)
+			newTrig:SetFocus()
+			return false
+		end
+		local message = newMsg:GetText()
+		if string.match(message, "^%s*$") then
+			message = PE_SPECIFIC_DEFAULT_MSG
+		end
+		table.insert(PEGetEnchantTriggers(), { enchant = key, message = message, triggers = triggers })
+		PEWarnEnchantTriggerLength(message, key)
+		PEWarnBadEnchantTriggerWords(triggers)
+		newEnchant:SetText("")
+		newMsg:SetText(PE_SPECIFIC_DEFAULT_MSG)
+		newTrig:SetText("")
+		newEnchant:ClearFocus()
+		newMsg:ClearFocus()
+		newTrig:ClearFocus()
+		frame.Refresh()
+		return true
+	end
+	addButton:SetScript("OnClick", function()
+		frame.AddNew()
+	end)
+	newEnchant.onPick = function()
+		newTrig:SetFocus()
+	end
+	local newOrder = { newEnchant, newMsg, newTrig }
+	for n, box in ipairs(newOrder) do
+		box:SetScript("OnEnterPressed", function()
+			frame.AddNew()
+		end)
+		box:SetScript("OnTabPressed", function()
+			newOrder[n % 3 + 1]:SetFocus()
+		end)
+	end
+	newEnchant:SetScript("OnEditFocusLost", function(self)
+		whenListDone(self)
+	end)
+
+	-- Bottom bar
+	local closeBg = frame:CreateTexture(nil, "OVERLAY")
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	closeBg:SetSize(W - 2, 24)
+	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+
+	local backButton = CreateFrame("Button", nil, frame)
+	backButton:SetSize(200, 25)
+	backButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
+	backButton:SetText("< Back to Triggers and Filters")
+	backButton:GetFontString():SetFont(peFontString, FontSize, "")
+	backButton:SetNormalFontObject("GameFontHighlight")
+	backButton:SetHighlightFontObject("GameFontNormal")
+	backButton:SetScript("OnClick", function()
+		PECloseEnchantTriggers()
+	end)
+	frame.backButton = backButton
+
+	local helpReminderHeader = frame:CreateFontString(nil, "OVERLAY")
+	helpReminderHeader:SetFontObject(UIFontBasic)
+	helpReminderHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 5)
+	helpReminderHeader:SetText(STEELBLUE .. "Thanks for using Pro Enchanters!" .. ColorClose)
+
+	frame:SetScript("OnShow", function()
+		newEnchant:SetText("")
+		newMsg:SetText(PE_SPECIFIC_DEFAULT_MSG)
+		newTrig:SetText("")
+		frame.Refresh()
+	end)
+
+	return frame
+end
+
+-- From Triggers and Filters: opens in the same place, Back returns there
+function PEOpenEnchantTriggers()
+	local page = ProEnchantersEnchantTriggersFrame
+	local from = ProEnchantersTriggersFrame
+	if not page then
+		return
+	end
+	local left, top = from and from:GetLeft(), from and from:GetTop()
+	if left and top then
+		page:ClearAllPoints()
+		page:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	end
+	page:Show()
+	if from then
+		from:Hide()
+	end
+end
+
+function PECloseEnchantTriggers()
+	local page = ProEnchantersEnchantTriggersFrame
+	local back = ProEnchantersTriggersFrame
+	if not page then
+		return
+	end
+	local left, top = page:GetLeft(), page:GetTop()
+	page:Hide()
+	if back then
+		if left and top then
+			back:ClearAllPoints()
+			back:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+		end
+		back:Show()
+	end
 end
 
 function ProEnchantersCreateWhisperTriggersFrame()
@@ -9900,8 +11214,7 @@ function ProEnchantersCreateMsgLogFrame()
 				local whisperW = ProEnchantersMsgLogContextFrame.whisperButton:GetTextWidth()
 				ProEnchantersMsgLogContextFrame.whisperButton:SetSize(whisperW, 20)
 				ProEnchantersMsgLogContextFrame.whisperButton:SetScript("OnClick", function()
-					local autoInvMsg = AutoInviteMsg
-					local autoInvMsg2 = string.gsub(autoInvMsg, "CUSTOMER", customerName)
+					local autoInvMsg2 = PEInviteMessageFor(customerName)
 						if autoInvMsg2 == "" then
 							PEOpenWhisper(customerName)
 						else
@@ -9923,15 +11236,16 @@ function ProEnchantersCreateMsgLogFrame()
 					ProEnchantersMsgLogContextFrame.frame:Hide()
 				end)
 
+				ProEnchantersMsgLogContextFrame.tempIgnoreButton:SetText(PEIgnoresArePermanent() and "- Ignore" or "- Temp Ignore")
 				local ignoreW = ProEnchantersMsgLogContextFrame.tempIgnoreButton:GetTextWidth()
 				ProEnchantersMsgLogContextFrame.tempIgnoreButton:SetSize(ignoreW, 20)
 				ProEnchantersMsgLogContextFrame.tempIgnoreButton:SetScript("OnClick", function()
 					if CheckIfTempIgnored(customerName) == true then
 						ClearTempIgnored(customerName)
-						print(CYAN .. customerName .. ColorClose .. " " .. LIGHTGREEN .. "removed " .. ColorClose .. "from temp ignore list")
+						print(CYAN .. customerName .. ColorClose .. " " .. LIGHTGREEN .. "removed " .. ColorClose .. "from " .. PEIgnoreListWord())
 					else
 						AddToTempIgnored(customerName)
-						print(CYAN .. customerName .. ColorClose .. " " .. LIGHTRED .. "added " .. ColorClose .. "to temp ignore list")
+						print(CYAN .. customerName .. ColorClose .. " " .. LIGHTRED .. "added " .. ColorClose .. "to " .. PEIgnoreListWord())
 					end
 					ProEnchantersMsgLogContextFrame.frame:Hide()
 				end)
@@ -10117,6 +11431,7 @@ function CreateCusWorkOrder(customerName, bypass)
 					--print(YELLOW .. "A work order for " .. customerName .. " is already open." .. ColorClose)
 					frameInfo.ExistingWOWarning = true
 				end
+				PEApplySpecificPending(frameInfo.Frame.customerName) -- Enchant Specific Trigger waiting for this customer
 				if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
 					ScrollToActiveWorkOrder(customerName)
 					UpdateTradeHistory(customerName)
@@ -10773,6 +12088,8 @@ function CreateCusWorkOrder(customerName, bypass)
 	yOffset = yOffset - 162 -- Decrease for a new frame
 	ProEnchantersWorkOrderFrames[frameID] = { Frame = frame, Completed = false, Enchants = {} }
 	UpdateScrollChildHeight()
+	-- asked through an Enchant Specific Trigger: that enchant goes on the requested enchants
+	PEApplySpecificPending(frame.customerName)
 	UpdateTradeHistory(customerName)
 	if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
 		customerName = string.lower(customerName)
@@ -11181,7 +12498,7 @@ function ProEnchantersTradeWindowCreateFrame()
 		enchantButton:SetNormalFontObject("GameFontHighlight")
 		enchantButton:SetHighlightFontObject("GameFontNormal")
 		enchantButton:SetMouseClickEnabled(true)
-		enchantButton:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
+		enchantButton:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
 
 		-- Announce icon, only shown while the customer is missing mats
 		local enchantMatsMissingDisplay = frame:CreateTexture(nil, "OVERLAY", nil, 7)
@@ -11221,6 +12538,16 @@ function ProEnchantersTradeWindowCreateFrame()
 				tempEnchValue = enchValue
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				tooltipFormat(enchValue)
+				if PETradeIsRequested(key) or PETradeIsOther(key) then
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddLine("|cFFFFFFFFRightclick|r")
+					if PETradeIsRequested(key) then
+						GameTooltip:AddLine("|cFFFFFF00Remove from this customer's work order|r")
+					else
+						GameTooltip:AddLine("|cFFFFFF00Add to this customer's work order|r")
+					end
+					GameTooltip:Show()
+				end
 			end
 		end)
 
@@ -11233,6 +12560,13 @@ function ProEnchantersTradeWindowCreateFrame()
 		end)
 
 		enchantButton:SetScript("OnClick", function(self, mouseButton, down)
+			if mouseButton == "RightButton" then
+				-- requested enchant: off the work order (moves up); any other: onto the work order (moves down)
+				if not down then
+					PETradeToggleRequestedEnchant(key)
+				end
+				return
+			end
 			if self.ready then
 				C_TradeSkillUI.CraftEnchant(enchSpellID, 1, nil, nil)
 				TradeRecipientItem7ItemButton:Click()
@@ -11762,6 +13096,41 @@ local function OnAddonLoaded()
 		end
 	end
 
+	-- Ignored Players (separate from the filters since 14.0)
+	if type(ProEnchantersOptions.ignoredplayers) ~= "table" then
+		ProEnchantersOptions.ignoredplayers = {}
+	end
+	-- Experimental filters: off unless the player ticks them in the Triggers and Filters window
+	if ProEnchantersOptions["ExpCityFilters"] ~= true then
+		ProEnchantersOptions["ExpCityFilters"] = false
+	end
+	if ProEnchantersOptions["ExpUnlearnedFilters"] ~= true then
+		ProEnchantersOptions["ExpUnlearnedFilters"] = false
+	end
+	if ProEnchantersOptions["ExpFavoriteTriggers"] ~= true then
+		ProEnchantersOptions["ExpFavoriteTriggers"] = false
+	end
+	if ProEnchantersOptions["ExpLearnedTriggers"] ~= true then
+		ProEnchantersOptions["ExpLearnedTriggers"] = false
+	end
+
+	-- both off unless the player turns them on in the Ignored Players window
+	if ProEnchantersOptions["UseGlobalIgnoreList"] ~= true then
+		ProEnchantersOptions["UseGlobalIgnoreList"] = false
+	end
+	if ProEnchantersOptions["PermanentIgnores"] ~= true then
+		ProEnchantersOptions["PermanentIgnores"] = false
+	end
+	-- once: player names that were kept in the filter words (starting with a capital letter) move over
+	-- Enchant Specific Triggers (none until you add some)
+	if type(ProEnchantersOptions.enchantTriggers) ~= "table" then
+		ProEnchantersOptions.enchantTriggers = {}
+	end
+	if ProEnchantersOptions["IgnoredPlayersMoved"] ~= true then
+		PEMoveNamesFromFilters()
+		ProEnchantersOptions["IgnoredPlayersMoved"] = true
+	end
+
 	-- Ensure ProEnchantersOptions.triggerwords is initialized as a table
 	if type(ProEnchantersOptions.triggerwords) ~= "table" then
 		ProEnchantersOptions.triggerwords = {}
@@ -11988,13 +13357,13 @@ local function OnAddonLoaded()
 	end
 
 	if ProEnchantersOptions["WelcomeMsg"] == nil then
-		WelcomeMsg = "Hello there CUSTOMER o/, let me know what you need and feel free to trade when ready!"
+		WelcomeMsg = "Hello there CUSTOMER o/, feel free to trade when ready!"
 		if WelcomeMsg then
 			ProEnchantersOptions["WelcomeMsg"] = WelcomeMsg
 		end
 	else
 		WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-		-- WelcomeMsg = "Hello there " .. playerName .. " o/, let me know what you need and feel free to trade when ready!"
+		-- WelcomeMsg = "Hello there " .. playerName .. " o/, feel free to trade when ready!"
 	end
 
 	if ProEnchantersOptions["TradeMsg"] == nil then
@@ -12112,6 +13481,8 @@ local function OnAddonLoaded()
 	ProEnchantersTradeWindowFrame = ProEnchantersTradeWindowCreateFrame()
 	ProEnchantersOptionsFrame = ProEnchantersCreateOptionsFrame()
 	ProEnchantersTriggersFrame = ProEnchantersCreateTriggersFrame()
+	ProEnchantersIgnoredPlayersFrame = ProEnchantersCreateIgnoredPlayersFrame()
+	ProEnchantersEnchantTriggersFrame = ProEnchantersCreateEnchantTriggersFrame()
 	ProEnchantersWhisperTriggersFrame = ProEnchantersCreateWhisperTriggersFrame()
 	ProEnchantersImportFrame = ProEnchantersCreateImportFrame()
 	ProEnchantersCreditsFrame = ProEnchantersCreateCreditsFrame()
@@ -12123,6 +13494,7 @@ local function OnAddonLoaded()
 	ProEnchantersMsgLogContextFrame = ProEnchantersCreateMsgLogContextFrame()
 	ProEnchantersMsgLogFrame = ProEnchantersCreateMsgLogFrame()
 	ProEnchantersGoldPerHourFrame = ProEnchantersCreateGoldPerHourFrame()
+	PECreateBlizzardSettingsPage() -- Settings > AddOns > ProEnchanters (a button that opens the main window)
 	
 	--ProEnchantersCustomerNameEditBox:SetText("tempdisabled") -- 
 	FilterEnchantButtons()
@@ -12337,10 +13709,10 @@ SlashCmdList["PROENCHANTERSTEMPIGN"] = function(msg)
 	local capmsg = CapFirstLetter(lowermsg)
 	if CheckIfTempIgnored(capmsg) == true then
 		ClearTempIgnored(capmsg)
-		print(CYAN .. capmsg .. ColorClose .. " " .. LIGHTGREEN .. "removed " .. ColorClose .. "from temp ignore list")
+		print(CYAN .. capmsg .. ColorClose .. " " .. LIGHTGREEN .. "removed " .. ColorClose .. "from " .. PEIgnoreListWord())
 	else
 		AddToTempIgnored(capmsg)
-		print(CYAN .. capmsg .. ColorClose .. " " .. LIGHTRED .. "added " .. ColorClose .. "to temp ignore list")
+		print(CYAN .. capmsg .. ColorClose .. " " .. LIGHTRED .. "added " .. ColorClose .. "to " .. PEIgnoreListWord())
 	end
 end
 
@@ -12610,8 +13982,8 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 
 				local matchString = string.gsub(localInvitedTextSpecific, "PLAYER", "(.+)")
 				local playerName = string.match(text, matchString)
-				local autoInvMsg = AutoInviteMsg
-				local autoInvMsg2 = string.gsub(autoInvMsg, "CUSTOMER", playerName)
+				-- the Auto Invite Msg, or the enchant's own message when they asked through an Enchant Specific Trigger
+				local autoInvMsg2 = PEInviteMessageFor(playerName)
 
 				if ProEnchantersCharOptions["WorkWhileClosed"] == true then
 					if autoInvMsg2 == "" then
@@ -12777,7 +14149,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				else
 					local capPlayerName = CapFirstLetter(playerName)
 					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, let me know what you need and trade when ready!",
+						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
 						IsInRaid() and "RAID" or "PARTY")
 					local playerName = string.lower(playerName)
 					if ProEnchantersOptions["DebugLevel"] == 50 then
@@ -12872,7 +14244,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				else
 					local capPlayerName = CapFirstLetter(playerName)
 					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, let me know what you need and trade when ready!",
+						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
 						IsInRaid() and "RAID" or "PARTY")
 					local playerName = string.lower(playerName)
 					if ProEnchantersOptions["DebugLevel"] == 50 then
@@ -12986,7 +14358,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				else
 					local capPlayerName = CapFirstLetter(playerName)
 					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, let me know what you need and trade when ready!",
+						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
 						IsInRaid() and "RAID" or "PARTY")
 					local playerName = string.lower(playerName)
 					if ProEnchantersOptions["DebugLevel"] == 50 then
@@ -13082,7 +14454,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				else
 					local capPlayerName = CapFirstLetter(playerName)
 					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, let me know what you need and trade when ready!",
+						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
 						IsInRaid() and "RAID" or "PARTY")
 					local playerName = string.lower(playerName)
 					if ProEnchantersOptions["DebugLevel"] == 50 then
@@ -13129,8 +14501,13 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 					print("playerName listed as: " .. playerName)
 				end
 				playerName = PELastInvited
-				local FailInvMsg = ProEnchantersOptions["FailInvMsg"]
-				local FailInvMsg2 = string.gsub(FailInvMsg, "CUSTOMER", playerName)
+				-- asked through an Enchant Specific Trigger: their enchant's message, otherwise the Failed Invite Msg
+				local FailInvMsg2
+				if PEGetSpecificPending(playerName) then
+					FailInvMsg2 = PEInviteMessageFor(playerName)
+				else
+					FailInvMsg2 = string.gsub(ProEnchantersOptions["FailInvMsg"] or "", "CUSTOMER", playerName)
+				end
 
 				if ProEnchantersCharOptions["WorkWhileClosed"] == true then
 					if FailInvMsg2 == "" then
@@ -13294,7 +14671,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13352,7 +14729,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13410,7 +14787,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13468,7 +14845,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13526,7 +14903,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13589,7 +14966,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			end
 
 			if filtercheck == "nofilter" then
-				for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+				for _, tword in ipairs(PEGetTriggerWordList()) do
 
 					if breakloop == true then
 						break
@@ -13649,7 +15026,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				filtercheck, printout = PEfilterCheck(msg, author2)
 
 				if filtercheck == "nofilter" then
-					for _, tword in ipairs(ProEnchantersOptions.triggerwords) do
+					for _, tword in ipairs(PEGetTriggerWordList()) do
 	
 						if breakloop == true then
 							break
@@ -14161,6 +15538,14 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 			if ProEnchantersCharOptions["PauseInvites"] == true then
 				if ProEnchantersOptions["DebugLevel"] == 88 then
 					print("Pause invites enabled, ending loop")
+				end
+				return
+			end
+
+			-- Ignored Players never get invited by whispering an invite word
+			if PEIsIgnoredPlayer(author2) then
+				if ProEnchantersOptions["DebugLevel"] == 88 then
+					print(tostring(author2) .. " is on the Ignored Players list, no whisper invite")
 				end
 				return
 			end
@@ -14847,6 +16232,8 @@ local function HideAllFrames()
 	ProEnchantersWorkOrderEnchantsFrame:Hide()
 	ProEnchantersOptionsFrame:Hide()
 	ProEnchantersTriggersFrame:Hide()
+	if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
+	if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
 	ProEnchantersWhisperTriggersFrame:Hide()
 	ProEnchantersImportFrame:Hide()
 	ProEnchantersGoldFrame:Hide()
@@ -15042,7 +16429,7 @@ local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin,
 	filtercheck, printout = PEfilterCheck(msg, author2)
 
 	if filtercheck == "nofilter" then
-		for _, tword in ipairs(options.triggerwords) do
+		for _, tword in ipairs(PEGetTriggerWordList()) do
 			if breakloop == true then
 				break
 			end
