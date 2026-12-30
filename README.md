@@ -4,6 +4,10 @@ Enchanting Assistance Add-On for players running enchanting services for other p
 
 If you find any issues feel free to join https://discord.gg/9CMhszeJfu and send a message in support.
 
+## Update 15.2.9
+- **Fixed** On clients in other languages (French, German, Spanish, Portuguese, Russian, Korean, Chinese), /peadvert and the PE Advert macro looked for the English channel names, so "trade" and the advert cycle found nothing (Trade is "Commerce" on a French client). Enchanting profession links shown in your language ("[Enchantement]") are now recognised too.
+- **Fixed** A custom channel named "world" (or "WORLD") wasn't counted as World: channel names are now compared without case, and the English name works on every client next to your client's own ("world" and "Monde" on a French client). This is for the World channel in Settings > Invites, the advert cycle and /peadvert.
+
 ## Update 15.2.8
 - **New** Customer Ratings: a "Rate" button on each work order (left of Minimize) opens a Rate pop up where you give the customer 1 to 5 stars and a note. It starts on 5 stars, so Save gives a good rating right away; click a star to give fewer. The button is coloured by their average rating, from red (1) to green (5) in half star steps, and its tooltip shows their rating, how many times you rated them and your newest note. Ratings are kept for all your characters.
 - **New** Right-click menu: "Rate Player" opens the Rate pop up for that player. On by default; it can be unticked in Settings > General > Context Menu.

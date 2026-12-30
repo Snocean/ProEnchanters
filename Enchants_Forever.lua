@@ -5876,6 +5876,10 @@ PELocales = {
     ["zhTW"] = "Taiwanese",
 }
 
+-- The client's language as a key of the tables below ("French" on a frFR client), for every file of the addon.
+-- Clients without their own column (and unknown locales) use the English names.
+PELocalLanguage = PELocales[GetLocale()] or "English"
+
 PEenchantingLocales = {
 	["Enchanting"] = {
 		["Chinese"] = "附魔",

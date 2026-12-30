@@ -2,6 +2,9 @@
 -- Output goes through PEPrint (ChatTab.lua) so it can use the optional
 -- ProEnchanters chat tab; plain print if ChatTab.lua is not loaded.
 local print = PEPrint or print
+-- The client's language ("French"), from Enchants_Forever.lua. Before 15.2.9 this file read a global that was
+-- never set, so it always used the English names (Trade for /peadvert on a French client, where it is Commerce).
+local LocalLanguage = PELocalLanguage or "English"
 
 --- Game Flavor
 ProEnchantersWoWFlavor = "Vanilla"
@@ -9770,25 +9773,94 @@ end
 
 -- The number of a channel you are in right now by its name in the client's language ("Trade" finds
 -- "Trade - City"), whatever number it has. nil when you are not in it (Trade is only there in cities).
-function PEFindChannelNumber(localeKey, fallback)
-	local wanted = PEenchantingLocales and PEenchantingLocales[localeKey]
-		and PEenchantingLocales[localeKey][LocalLanguage or "English"] or fallback
-	if type(wanted) ~= "string" or wanted == "" then
-		return nil
+-- Channel names are compared without case ("world" is the World channel). string.lower only lowers A-Z, so
+-- the accented Latin capitals (É, Ä, Ç...) and Cyrillic (М, Ё...) are lowered here too.
+function PELowerChannelName(s)
+	s = string.lower(tostring(s or ""))
+	s = s:gsub("\195([\128-\158])", function(c)
+		local b = c:byte()
+		if b ~= 151 then return "\195" .. string.char(b + 32) end
+	end)
+	s = s:gsub("\208([\128-\175])", function(c)
+		local b = c:byte()
+		if b >= 144 and b <= 159 then
+			return "\208" .. string.char(b + 32)
+		elseif b >= 160 then
+			return "\209" .. string.char(b - 32)
+		end
+		return "\209" .. string.char(b + 16)
+	end)
+	return s
+end
+
+-- The names one channel goes by, lowered: the client's own name first ("Monde"), then the English one
+-- ("World"), since players name custom channels like "world" in English whatever their client's language.
+local PEChannelNameCache = {}
+function PEChannelNamesFor(localeKey, fallback)
+	local key = tostring(localeKey) .. "|" .. tostring(fallback)
+	if PEChannelNameCache[key] then
+		return PEChannelNameCache[key]
 	end
-	local loose
-	for i = 1, 20 do
-		local id, name = GetChannelName(i)
-		if id and id > 0 and type(name) == "string" then
-			-- "Trade - City" first, so "Trade (Services)" and the like are only a fallback
-			if name == wanted or string.find(name, wanted .. " -", 1, true) == 1 then
-				return id
-			elseif not loose and string.find(name, wanted, 1, true) then
-				loose = id
+	local names, seen = {}, {}
+	local L = PEenchantingLocales and PEenchantingLocales[localeKey]
+	for _, n in ipairs({ L and L[LocalLanguage or "English"] or false, L and L["English"] or false, fallback or false }) do
+		if type(n) == "string" and n ~= "" then
+			n = PELowerChannelName(n)
+			if not seen[n] then
+				seen[n] = true
+				names[#names + 1] = n
 			end
 		end
 	end
-	return loose
+	PEChannelNameCache[key] = names
+	return names
+end
+
+-- Is this channel (its name as GetChannelName or the chat event gives it) that one? With exact, only the
+-- name itself or "<name> - <zone>" ("Commerce - Ville"); without, the name anywhere in it ("Trade (Services)").
+function PEChannelIs(channelName, localeKey, fallback, exact)
+	if type(channelName) ~= "string" or channelName == "" then
+		return false
+	end
+	local lowered = PELowerChannelName(channelName)
+	for _, wanted in ipairs(PEChannelNamesFor(localeKey, fallback)) do
+		if lowered == wanted or string.find(lowered, wanted .. " -", 1, true) == 1 then
+			return true
+		elseif not exact and string.find(lowered, wanted, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+function PEFindChannelNumber(localeKey, fallback)
+	local names = PEChannelNamesFor(localeKey, fallback)
+	if #names == 0 then
+		return nil
+	end
+	local channels = {}
+	for i = 1, 20 do
+		local id, name = GetChannelName(i)
+		if id and id > 0 and type(name) == "string" then
+			channels[#channels + 1] = { id = id, name = PELowerChannelName(name) }
+		end
+	end
+	-- the client's own name before the English one, and "Trade - City" before "Trade (Services)" and the like
+	for _, wanted in ipairs(names) do
+		for _, c in ipairs(channels) do
+			if c.name == wanted or string.find(c.name, wanted .. " -", 1, true) == 1 then
+				return c.id
+			end
+		end
+	end
+	for _, wanted in ipairs(names) do
+		for _, c in ipairs(channels) do
+			if string.find(c.name, wanted, 1, true) then
+				return c.id
+			end
+		end
+	end
+	return nil
 end
 
 function PEFindTradeChannelNumber()
@@ -10116,13 +10188,8 @@ function PEAdvertChannelOfTarget(target)
 		return nil
 	end
 	for _, channel in ipairs(PE_ADVERT_CHANNELS) do
-		if channel.locale then
-			local wanted = PEenchantingLocales and PEenchantingLocales[channel.locale]
-				and PEenchantingLocales[channel.locale][LocalLanguage or "English"] or channel.fallback
-			if type(wanted) == "string" and wanted ~= ""
-				and (name == wanted or string.find(name, wanted .. " -", 1, true) == 1) then
-				return channel.key
-			end
+		if channel.locale and PEChannelIs(name, channel.locale, channel.fallback, true) then
+			return channel.key
 		end
 	end
 	return nil

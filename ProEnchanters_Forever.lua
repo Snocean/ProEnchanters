@@ -77,7 +77,7 @@ end
 
 local selfPlayerName = PEGetUnitName("player")
 -- local NonAddonInvite = true
-local LocalLanguage = PELocales[GetLocale()]
+local LocalLanguage = PELocalLanguage or "English"
 local FontSize = 12
 PEPlayerInvited = {}
 useAllMats = false
@@ -16137,7 +16137,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				author2 .. ": " .. channelName .. "/" .. channelNumber .. "/" .. channelNameWithNumber)
 		end
 
-		if ProEnchantersOptions.AllChannels["TradeChannel"] == true and string.find(channelName, localTradeChannel, 1, true) then
+		if ProEnchantersOptions.AllChannels["TradeChannel"] == true and PEChannelIs(channelName, "TradeChannelName", "Trade") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
@@ -16195,7 +16195,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				end
 			end
 
-		elseif ProEnchantersOptions.AllChannels["LFGChannel"] == true and string.find(channelName, localLFGChannel, 1, true) then
+		elseif ProEnchantersOptions.AllChannels["LFGChannel"] == true and PEChannelIs(channelName, "LFGChannelName", "LookingForGroup") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
@@ -16253,7 +16253,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				end
 			end
 
-		elseif ProEnchantersOptions.AllChannels["World"] == true and string.find(channelName, localWorldChannel, 1, true) then
+		elseif ProEnchantersOptions.AllChannels["World"] == true and PEChannelIs(channelName, "WorldChannelName", "World") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
@@ -16311,7 +16311,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				end
 			end
 
-		elseif ProEnchantersOptions.AllChannels["Services"] == true and string.find(channelName, localServicesChannel, 1, true) then
+		elseif ProEnchantersOptions.AllChannels["Services"] == true and PEChannelIs(channelName, "ServicesChannelName", "Services") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
@@ -16369,7 +16369,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				end
 			end
 
-		elseif ProEnchantersOptions.AllChannels["LocalDefense"] == true and string.find(channelName, localDefenseChannel, 1, true) then
+		elseif ProEnchantersOptions.AllChannels["LocalDefense"] == true and PEChannelIs(channelName, "DefenseChannelName", "LocalDefense") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 
@@ -16427,7 +16427,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				end
 			end
 
-		elseif ProEnchantersOptions.AllChannels["LocalCity"] == true and string.find(channelName, localGeneralChannel, 1, true) then
+		elseif ProEnchantersOptions.AllChannels["LocalCity"] == true and PEChannelIs(channelName, "GeneralChannelName", "General") then
 			local msgtype = "invitemessage"
 			filtercheck, printout = PEfilterCheck(msg, author2)
 

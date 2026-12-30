@@ -1683,23 +1683,18 @@ function S.ChannelAllowed(event, channelName)
     if type(all) ~= "table" then
         return false
     end
-    local lang = LocalLanguage or "English"
-    local L = PEenchantingLocales or {}
-    local function name(key, fallback)
-        return (L[key] and L[key][lang]) or fallback
-    end
     channelName = channelName or ""
     if event == "CHAT_MSG_CHANNEL" and channelName ~= "" then
         local checks = {
-            { "TradeChannel", name("TradeChannelName", "Trade") },
-            { "LFGChannel", name("LFGChannelName", "LookingForGroup") },
-            { "World", name("WorldChannelName", "World") },
-            { "Services", name("ServicesChannelName", "Services") },
-            { "LocalDefense", name("DefenseChannelName", "LocalDefense") },
-            { "LocalCity", name("GeneralChannelName", "General") },
+            { "TradeChannel", "TradeChannelName", "Trade" },
+            { "LFGChannel", "LFGChannelName", "LookingForGroup" },
+            { "World", "WorldChannelName", "World" },
+            { "Services", "ServicesChannelName", "Services" },
+            { "LocalDefense", "DefenseChannelName", "LocalDefense" },
+            { "LocalCity", "GeneralChannelName", "General" },
         }
         for _, c in ipairs(checks) do
-            if type(c[2]) == "string" and string.find(channelName, c[2], 1, true) then
+            if PEChannelIs(channelName, c[2], c[3]) then
                 return all[c[1]] == true
             end
         end
