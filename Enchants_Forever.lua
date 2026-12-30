@@ -404,11 +404,11 @@ CombinedEnchants = {
         level = 300,
         stats = " (+55 Spell Power)",
         materials = {
-            "4x " .. felcrystal,
+            "2x " .. felcrystal,
             "6x " .. greatereternalessence,
             "4x " .. essenceofearth,
             "4x " .. essenceofundeath,
-            "4x " .. nexuscrystal,
+            "2x " .. nexuscrystal,
             "2x " .. torbernite
         },
     },
@@ -1413,7 +1413,7 @@ CombinedEnchants = {
         materials = {
             "2x " .. nexuscrystal,
             "5x " .. largebrilliantshard,
-            "2x " .. skinofshadow
+            "1x " .. skinofshadow
         },
     },
     ENCH100106 = {
@@ -1505,8 +1505,8 @@ CombinedEnchants = {
         materials = {
             "2x " .. nexuscrystal,
             "5x " .. largebrilliantshard,
-            "5x " .. stratholmeholywater,
-            "2x " .. frayedabominationstitching
+            "2x " .. stratholmeholywater,
+            "1x " .. frayedabominationstitching
         },
     },
     ENCH100114 = {
@@ -1622,7 +1622,7 @@ CombinedEnchants = {
         materials = {
             "4x " .. nexuscrystal,
             "8x " .. greatereternalessence,
-            "4x " .. essenceofearth
+            "2x " .. essenceofearth
         },
     },
     ENCH100124 = {
@@ -1645,10 +1645,10 @@ CombinedEnchants = {
         stats = " (+5 Agi)",
         materials = {
             "2x " .. greaternetheressence,
-            "8x " .. largeradiantshard,
+            "2x " .. largeradiantshard,
             "6x " .. dreamdust,
             "4x " .. sulfuricacid,
-            "4x " .. magentadye
+            "2x " .. magentadye
         },
     },
     ENCH100126 = {
@@ -1661,8 +1661,8 @@ CombinedEnchants = {
             "8x " .. greaternetheressence,
             "2x " .. largeradiantshard,
             "2x " .. dreamdust,
-            "4x " .. ceruleandye,
-            "4x " .. magentadye
+            "2x " .. ceruleandye,
+            "2x " .. magentadye
         },
     },
     ENCH100127 = {
@@ -1673,7 +1673,7 @@ CombinedEnchants = {
         stats = " (+11 Healing, +4 Spell Dmg)",
         materials = {
             "3x " .. greaternetheressence,
-            "5x " .. largeradiantshard,
+            "2x " .. largeradiantshard,
             "4x " .. dreamdust,
             "4x " .. pyrite,
             "4x " .. rosecap
@@ -1687,10 +1687,10 @@ CombinedEnchants = {
         stats = " (+6 Spell Power)",
         materials = {
             "5x " .. greaternetheressence,
-            "3x " .. largeradiantshard,
+            "2x " .. largeradiantshard,
             "8x " .. dreamdust,
-            "4x " .. ceruleandye,
-            "4x " .. magentadye
+            "2x " .. ceruleandye,
+            "2x " .. magentadye
         },
     },
     ENCH100129 = {
@@ -1701,7 +1701,7 @@ CombinedEnchants = {
         stats = " (+5 Str)",
         materials = {
             "4x " .. greaternetheressence,
-            "4x " .. largeradiantshard,
+            "2x " .. largeradiantshard,
             "10x " .. dreamdust,
             "4x " .. sulfuricacid,
             "4x " .. bauxite
@@ -2102,7 +2102,7 @@ CombinedEnchants = {
             "8x " .. souldust,
             "6x " .. largeglimmeringshard,
             "2x " .. greaterastralessence,
-            "4x " .. ceruleandye,
+            "2x " .. ceruleandye,
             "4x " .. sulfuricacid
         },
     },

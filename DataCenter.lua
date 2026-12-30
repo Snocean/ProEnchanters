@@ -396,6 +396,34 @@ local PE_DATA_LAYOUTS = {
         { key = "gold", justify = "RIGHT", x = 345, width = 100 },
         { key = "each", justify = "RIGHT", x = 450, width = 75 },
     },
+    -- 15.2.8: Customer Ratings, and one customer's ratings
+    ratings = {
+        { key = "name", justify = "LEFT", x = 8, width = 150 },
+        { key = "avg", justify = "RIGHT", x = 160, width = 60 },
+        { key = "count", justify = "RIGHT", x = 222, width = 55 },
+        { key = "note", justify = "LEFT", x = 290, width = 235 },
+    },
+    -- 15.2.8: Customer History, 50 work orders a page
+    history = {
+        { key = "order", justify = "LEFT", x = 8, width = 55 },
+        { key = "customer", justify = "LEFT", x = 66, width = 120 },
+        { key = "done", justify = "RIGHT", x = 188, width = 40 },
+        { key = "gold", justify = "RIGHT", x = 232, width = 90 },
+        { key = "enchants", justify = "LEFT", x = 332, width = 193 },
+    },
+    ratinghistory = {
+        { key = "rank", justify = "RIGHT", x = 5, width = 25 },
+        { key = "date", justify = "LEFT", x = 38, width = 115 },
+        { key = "stars", justify = "LEFT", x = 155, width = 75 },
+        { key = "note", justify = "LEFT", x = 232, width = 293 },
+    },
+}
+
+-- 15.2.8: the Data Center's views, picked with "< Name >" in the bottom bar
+PE_DATA_VIEWS = {
+    { id = "enchants", name = "Enchants Done" },
+    { id = "ratings", name = "Customer Ratings" },
+    { id = "history", name = "Customer History" }, -- 15.2.8
 }
 local PE_DATA_MAX_CELLS = 6
 
@@ -466,6 +494,7 @@ end
 local function PECreateDataFrame()
     PELoadDataColors()
     local frame = CreateFrame("Frame", "ProEnchantersDataFrame", UIParent, "BackdropTemplate")
+    PEScaleWindow(frame) -- Settings > General > Window scale
     frame:SetFrameStrata("FULLSCREEN")
     frame:SetSize(PE_DATA_WIDTH, 600)
     frame:SetPoint("TOP", 0, -200)
@@ -492,6 +521,7 @@ local function PECreateDataFrame()
     titleHeader:SetFontObject(UIFontBasic)
     titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
     titleHeader:SetText("Pro Enchanters Data Center")
+    frame.titleHeader = titleHeader
 
     local scrollFrame = CreateFrame("ScrollFrame", "ProEnchantersDataScrollFrame", frame, "UIPanelScrollFrameTemplate")
     scrollFrame:SetSize(PE_DATA_WIDTH - 25, 550)
@@ -531,13 +561,24 @@ local function PECreateDataFrame()
 
     local closeButton = PEBarButton(frame, "Close", 50)
     closeButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
-    closeButton:SetScript("OnClick", function() frame:Hide() end)
+    closeButton:SetScript("OnClick", function()
+        local fromSettings = frame.peFromSettings
+        frame:Hide()
+        -- opened from the settings window: back to it, where this page was
+        if fromSettings and ProEnchantersOptionsFrame then
+            ProEnchantersOptionsFrame.peReturnFrom = frame
+            ProEnchantersOptionsFrame:Show()
+        end
+    end)
+    frame.closeButton = closeButton
 
     local backButton = PEBarButton(frame, "Back", 50)
     backButton:SetPoint("LEFT", closeButton, "RIGHT", 10, 0)
     backButton:SetScript("OnClick", function()
         if frame.confirm then frame.confirm:Hide() end
         frame.detailKey = nil
+        frame.ratingKey = nil
+        frame.histOrder = nil
         PEUpdateDataCenter()
     end)
     backButton:Hide()
@@ -545,10 +586,173 @@ local function PECreateDataFrame()
 
     local refreshButton = PEBarButton(frame, "Refresh", 60)
     refreshButton:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT", -10, 0)
-    refreshButton:SetScript("OnClick", function() PEUpdateDataCenter() end)
+    refreshButton:SetScript("OnClick", function()
+        if PEDataHistoryForgetFor then PEDataHistoryForgetFor(frame) end
+        PEUpdateDataCenter()
+    end)
 
-    frame:SetScript("OnShow", function() PEUpdateDataCenter() end)
-    frame:SetScript("OnHide", function() if frame.confirm then frame.confirm:Hide() end end)
+    -- 15.2.8: Customer Ratings, one customer's ratings: "Clear Ratings" deletes them all. Like the Gold per hour
+    -- Reset: the first click asks ("Confirm" in red), a second click within 3 seconds clears.
+    local clearRatings = PEBarButton(frame, "Clear Ratings", 90)
+    clearRatings:SetPoint("RIGHT", refreshButton, "LEFT", -10, 0)
+    clearRatings.confirmUntil = 0
+    clearRatings:SetScript("OnClick", function(self)
+        local key = frame.ratingKey
+        local entry = key and ProEnchantersOptions.CustomerRatings and ProEnchantersOptions.CustomerRatings[key]
+        if not entry then
+            return
+        end
+        if GetTime() <= self.confirmUntil then
+            self.confirmUntil = 0
+            self:SetText("Clear Ratings")
+            local name = entry.name or key
+            local count = PEClearRatings(name)
+            print("|cFF800080ProEnchanters|r: cleared " .. count .. (count == 1 and " rating" or " ratings") .. " for " .. PERatingDisplayName(name) .. ".")
+            PEUpdateDataCenter()
+        else
+            self.confirmUntil = GetTime() + 3
+            self:SetText((RED or "|cffff0000") .. "Confirm" .. (ColorClose or "|r"))
+            C_Timer.After(3, function()
+                if GetTime() > self.confirmUntil then
+                    self:SetText("Clear Ratings")
+                end
+            end)
+        end
+    end)
+    clearRatings:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Deletes every rating you gave this customer (click again to confirm). A VIP stays a VIP.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    clearRatings:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    clearRatings:Hide()
+    frame.clearRatings = clearRatings
+
+    -- 15.2.8: "< Enchants Done >": the view's name, with < and > for the one before and after
+    local viewLabel = frame:CreateFontString(nil, "OVERLAY")
+    viewLabel:SetFontObject(UIFontBasic)
+    viewLabel:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 6)
+    frame.viewLabel = viewLabel
+    local prevView = PEBarButton(frame, "<", 22)
+    prevView:SetPoint("RIGHT", viewLabel, "LEFT", -4, 0)
+    prevView:SetScript("OnClick", function() PEDataCycleView(frame, -1) end)
+    frame.prevView = prevView
+    local nextView = PEBarButton(frame, ">", 22)
+    nextView:SetPoint("LEFT", viewLabel, "RIGHT", 4, 0)
+    nextView:SetScript("OnClick", function() PEDataCycleView(frame, 1) end)
+    frame.nextView = nextView
+    frame.view = "enchants"
+
+    -- 15.2.8: Customer Ratings: a search box for a player's name, above the list
+    local searchHeader = child:CreateFontString(nil, "OVERLAY")
+    searchHeader:SetFontObject(UIFontBasic)
+    searchHeader:SetPoint("TOPLEFT", child, "TOPLEFT", 12, -12)
+    searchHeader:SetText("Search:")
+    local search = CreateFrame("EditBox", "ProEnchantersDataSearchBox", child, "InputBoxTemplate")
+    search:SetSize(200, 20)
+    search:SetPoint("LEFT", searchHeader, "RIGHT", 10, 0)
+    search:SetAutoFocus(false)
+    search:SetScript("OnTextChanged", function() PEUpdateDataCenter() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search.header = searchHeader
+    frame.search = search
+
+    -- 15.2.8: Customer History: its own search box (a name, an enchant, any text in a work order), Show: All /
+    -- With Enchants, and < Prev / Next > through the pages of 50
+    local histHeader = child:CreateFontString(nil, "OVERLAY")
+    histHeader:SetFontObject(UIFontBasic)
+    histHeader:SetPoint("TOPLEFT", child, "TOPLEFT", 12, -12)
+    histHeader:SetText("Search:")
+    local histSearch = CreateFrame("EditBox", "ProEnchantersDataHistorySearchBox", child, "InputBoxTemplate")
+    histSearch:SetSize(250, 20)
+    histSearch:SetPoint("LEFT", histHeader, "RIGHT", 10, 0)
+    histSearch:SetAutoFocus(false)
+    histSearch:SetScript("OnTextChanged", function(self, user)
+        if not user then return end
+        -- a moment after the typing stops, from the first page
+        frame.histTyping = (frame.histTyping or 0) + 1
+        local mine = frame.histTyping
+        C_Timer.After(0.3, function()
+            if frame.histTyping == mine then
+                frame.histPage = 1
+                PEUpdateDataCenter()
+            end
+        end)
+    end)
+    histSearch:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+        frame.histPage = 1
+        PEUpdateDataCenter()
+    end)
+    histSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    histSearch:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Finds work orders with this text anywhere in them: a customer's name, an enchant (\"fiery weapon\"), a mat, something said in chat.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    histSearch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    histSearch.header = histHeader
+    frame.histSearch = histSearch
+
+    local histFilter = PEBarButton(child, "Show: All", 140)
+    histFilter:SetPoint("LEFT", histSearch, "RIGHT", 12, 0)
+    histFilter:SetScript("OnClick", function()
+        frame.histDoneOnly = not frame.histDoneOnly
+        frame.histPage = 1
+        PEUpdateDataCenter()
+    end)
+    histFilter:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("All: every work order", 1, 1, 1, true)
+        GameTooltip:AddLine("With Enchants: only work orders where an enchant was done", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    histFilter:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame.histFilter = histFilter
+
+    local histPrev = PEBarButton(child, "< Prev", 60)
+    histPrev:SetPoint("TOPLEFT", histHeader, "BOTTOMLEFT", -6, -8)
+    histPrev:SetScript("OnClick", function()
+        frame.histPage = math.max(1, (frame.histPage or 1) - 1)
+        PEUpdateDataCenter()
+    end)
+    frame.histPrev = histPrev
+    local histRange = child:CreateFontString(nil, "OVERLAY")
+    histRange:SetFontObject(UIFontBasic)
+    histRange:SetPoint("LEFT", histPrev, "RIGHT", 8, 0)
+    frame.histRange = histRange
+    local histNext = PEBarButton(child, "Next >", 60)
+    histNext:SetPoint("LEFT", histRange, "RIGHT", 8, 0)
+    histNext:SetScript("OnClick", function()
+        frame.histPage = (frame.histPage or 1) + 1
+        PEUpdateDataCenter()
+    end)
+    frame.histNext = histNext
+    for _, button in ipairs({ histPrev, histNext }) do
+        button:SetDisabledFontObject("GameFontDisable") -- greyed out on the first and last page
+    end
+
+    -- one work order's lines, oldest first, as one block of text
+    local histLines = child:CreateFontString(nil, "OVERLAY")
+    histLines:SetFontObject(UIFontBasic)
+    histLines:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -12)
+    histLines:SetWidth(PE_DATA_ROW_WIDTH - 10)
+    histLines:SetJustifyH("LEFT")
+    histLines:SetWordWrap(true)
+    histLines:SetNonSpaceWrap(true)
+    histLines:SetSpacing(2)
+    frame.histLines = histLines
+
+    frame:SetScript("OnShow", function()
+        PEUpdateDataCenter() -- Customer History reads the work orders again (they were dropped when it closed)
+    end)
+    frame:SetScript("OnHide", function()
+        if PEDataHistoryForgetFor then PEDataHistoryForgetFor(frame) end -- no memory used while closed
+        if frame.confirm then frame.confirm:Hide() end
+        if frame.search then frame.search:ClearFocus() end
+        frame.peLeft, frame.peTop = frame:GetLeft(), frame:GetTop() -- the settings window comes back here
+    end)
     return frame
 end
 
@@ -751,31 +955,499 @@ function PEDataAskDelete(frame, order)
     panel:Show()
 end
 
-function PEUpdateDataCenter()
-    local frame = PEDataFrame
-    if not frame then return end
-    local rows, totals = PEDataCenterRows()
+-- ---------------------------------------------------------------------------
+-- 15.2.8: Customer Ratings view (the ratings themselves are in CustomerRatings.lua)
+-- ---------------------------------------------------------------------------
+local function PEDataViewIndex(id)
+    for i, view in ipairs(PE_DATA_VIEWS) do
+        if view.id == id then return i end
+    end
+    return 1
+end
 
-    local detail
-    if frame.detailKey then
-        for _, row in ipairs(rows) do
-            if row.key == frame.detailKey then
-                detail = row
-                break
-            end
+function PEDataCycleView(frame, step)
+    local i = PEDataViewIndex(frame.view or "enchants")
+    i = ((i - 1 + step) % #PE_DATA_VIEWS) + 1
+    frame.view = PE_DATA_VIEWS[i].id
+    frame.detailKey, frame.ratingKey, frame.histOrder = nil, nil, nil
+    if frame.confirm then frame.confirm:Hide() end
+    PEUpdateDataCenter()
+end
+
+function PEDataShowView(id)
+    PEDataFrame = PEDataFrame or PECreateDataFrame()
+    PEDataFrame.view = id
+    PEDataFrame.detailKey, PEDataFrame.ratingKey, PEDataFrame.histOrder = nil, nil, nil
+end
+
+function PERefreshDataCenterIfShown()
+    if PEDataFrame and PEDataFrame:IsShown() then
+        PEUpdateDataCenter()
+    end
+end
+
+local PE_DATA_STAR = "|TInterface\\COMMON\\FavoritesIcon.blp:13:13|t"
+
+local function PEDataStars(n)
+    n = math.max(0, math.min(5, tonumber(n) or 0))
+    return string.rep(PE_DATA_STAR, n) .. (n < 5 and ("|cff555555" .. string.rep("-", 5 - n) .. "|r") or "")
+end
+
+local function PEDataRatingName(entry)
+    if entry.vip then
+        return entry.name .. " |cffffd100VIP|r"
+    end
+    return entry.name
+end
+
+-- The list of customers, newest rating first, filtered by the search box
+local function PEDataRatingLines(frame)
+    local all = PERatingList and PERatingList() or {}
+    local filter = string.lower(strtrim(frame.search:GetText() or ""))
+    local shown, vips = {}, 0
+    for _, entry in ipairs(all) do
+        if entry.vip then vips = vips + 1 end
+        if filter == "" or string.find(string.lower(entry.name), filter, 1, true) then
+            shown[#shown + 1] = entry
         end
-        if not detail then
-            frame.detailKey = nil -- that enchant is no longer in the newest work orders
+    end
+    local rated = 0
+    for _, entry in ipairs(all) do
+        if entry.count > 0 then rated = rated + 1 end
+    end
+    frame.summary:SetText(string.format("%d customer%s rated, %d VIP%s.%s\nClick a customer to see every rating you gave them.",
+        rated, rated == 1 and "" or "s", vips, vips == 1 and "" or "s",
+        filter ~= "" and string.format(" %d match \"%s\".", #shown, frame.search:GetText()) or ""))
+    local lines = { { line = { name = "Player Name", avg = "Avg Rating", count = "Ratings", note = "Notes" } } }
+    for _, entry in ipairs(shown) do
+        local key = entry.key
+        lines[#lines + 1] = {
+            line = {
+                name = PEDataRatingName(entry),
+                avg = entry.avg and (PERatingColorCode(entry.avg) .. PERatingText(entry.avg) .. "|r") or "-",
+                count = tostring(entry.count),
+                note = entry.note ~= "" and entry.note or "|cff9d9d9d-|r",
+            },
+            onClick = function()
+                frame.ratingKey = key
+                PEUpdateDataCenter()
+            end,
+        }
+    end
+    if #all == 0 then
+        lines[#lines + 1] = { line = { name = "No customer ratings yet.", note = "Rate a customer with the Rate button on their work order, or Rate Player in the right-click menu." } }
+    elseif #shown == 0 then
+        lines[#lines + 1] = { line = { name = "No one matches." } }
+    end
+    return lines, PE_DATA_LAYOUTS.ratings
+end
+
+local function PEDataAskDeleteRating(frame, name, index, rating)
+    local panel = PEDataConfirmPanel(frame)
+    panel.text:SetText(string.format("Delete the %d star rating you gave %s on %s?\n|cff9d9d9dThis cannot be undone.|r",
+        rating.stars or 0, PERatingDisplayName(name), date("%Y-%m-%d", tonumber(rating.time) or 0)))
+    panel.deleteButton:SetScript("OnClick", function()
+        panel:Hide()
+        PEDeleteRating(name, index)
+        print("|cFF800080ProEnchanters|r: deleted a rating for " .. PERatingDisplayName(name) .. ".")
+        PEUpdateDataCenter()
+    end)
+    panel:Show()
+end
+
+-- One customer: every rating, newest first, and what they traded you
+local function PEDataRatingHistoryLines(frame)
+    local entry = ProEnchantersOptions.CustomerRatings and ProEnchantersOptions.CustomerRatings[frame.ratingKey]
+    if not entry then
+        frame.ratingKey = nil
+        return nil
+    end
+    local name = entry.name or frame.ratingKey
+    local avg, count = PERatingSummary(name)
+    local gold, close = YELLOW or "", ColorClose or ""
+    frame.summary:SetText(string.format("%s%s\nAverage %s from %d rating%s. Gold traded to you: %s%s%s\nClick a rating to delete it.",
+        name, entry.vip and "  |cffffd100VIP|r" or "",
+        avg and (PERatingColorCode(avg) .. PERatingText(avg) .. "|r") or "-", count, count == 1 and "" or "s",
+        gold, PEDataGold(PERatingGoldTraded(name)), close))
+    local lines = { { line = { rank = "#", date = "Date", stars = "Rating", note = "Note" } } }
+    local ratings = entry.ratings or {}
+    for i = #ratings, 1, -1 do
+        local rating = ratings[i]
+        lines[#lines + 1] = {
+            line = {
+                rank = tostring(#ratings - i + 1),
+                date = date("%Y-%m-%d %H:%M", tonumber(rating.time) or 0),
+                stars = PEDataStars(rating.stars),
+                note = (rating.note and rating.note ~= "") and rating.note or "|cff9d9d9d-|r",
+            },
+            onClick = function() PEDataAskDeleteRating(frame, name, i, rating) end,
+        }
+    end
+    if #ratings == 0 then
+        lines[#lines + 1] = { line = { note = "No ratings (a VIP without ratings)." } }
+    end
+    return lines, PE_DATA_LAYOUTS.ratinghistory
+end
+
+-- ---------------------------------------------------------------------------
+-- 15.2.8: Customer History: every work order, newest first, 50 a page
+-- ---------------------------------------------------------------------------
+PE_DATA_HISTORY_PAGE = 50
+
+-- one history line as plain lower case text, for the search: no colours, links as their text
+local function PEDataPlainLower(line)
+    if type(line) ~= "string" then
+        return ""
+    end
+    line = line:gsub("|H.-|h(.-)|h", "%1")
+    return string.lower(PEStripColors(line))
+end
+
+local function PEDataHistoryText(item)
+    if not item.text then
+        local parts = { string.lower(item.entry.customer or "") }
+        for i = item.entry.first, item.entry.last do
+            parts[#parts + 1] = PEDataPlainLower(item.entry.lines[i])
+        end
+        item.text = table.concat(parts, "\n")
+    end
+    return item.text
+end
+
+-- The work orders are read in the background, a little each frame, so a long history never freezes the game:
+-- found (every customer's lines scanned for work order ends), sorted newest first, then each one read for its
+-- enchants and gold and given its search text. Until then the list says how far it got. What was read is
+-- dropped when the Data Center closes (it is read again the next time), so it takes no memory while closed.
+PE_DATA_HISTORY_STEP_MS = 12 -- reading time per frame
+PE_DATA_HISTORY_STEP_COUNT = 400 -- without a clock: work orders (or customers) per frame
+
+local function PEDataClock()
+    if type(debugprofilestop) == "function" then
+        local ok, ms = pcall(debugprofilestop)
+        if ok and type(ms) == "number" then
+            return ms
+        end
+    end
+    return nil
+end
+
+-- the reading itself, as a coroutine that pauses when its time for this frame is up
+local function PEDataHistoryReader(frame)
+    local started = PEDataClock()
+    local count = 0
+    local function pause(stage, done, total)
+        frame.histProgress = { stage = stage, done = done, total = total }
+        count = count + 1
+        local now = PEDataClock()
+        local due
+        if started and now then
+            due = now - started >= PE_DATA_HISTORY_STEP_MS
+        else
+            due = count >= PE_DATA_HISTORY_STEP_COUNT
+        end
+        if due then
+            coroutine.yield()
+            started, count = PEDataClock(), 0
         end
     end
 
+    -- 1. find the work orders (as PEListWorkOrders, a customer at a time)
+    local customers = {}
+    for customer, lines in pairs(ProEnchantersTradeHistory or {}) do
+        if type(lines) == "table" then
+            customers[#customers + 1] = customer
+        end
+    end
+    local all = {}
+    for n, customer in ipairs(customers) do
+        local lines = ProEnchantersTradeHistory[customer]
+        if type(lines) == "table" then
+            local start, previous = 1, 0
+            local lineCount = #lines
+            for i = 1, lineCount do
+                local raw = lines[i]
+                if type(raw) == "string" and PEIsWorkOrderEnd(raw) then
+                    local number = tonumber(raw:match("Work ?[Oo]rder# ?(%d+)"))
+                    if number then
+                        previous = number
+                    else
+                        number = previous + 0.5
+                    end
+                    all[#all + 1] = { lines = lines, first = start, last = i, number = number, customer = customer }
+                    start = i + 1
+                end
+            end
+            if start <= lineCount then
+                all[#all + 1] = { lines = lines, first = start, last = lineCount, number = math.huge, customer = customer }
+            end
+        end
+        pause("find", n, #customers)
+    end
+    table.sort(all, function(a, b)
+        if a.number ~= b.number then return a.number > b.number end
+        if a.customer ~= b.customer then return a.customer < b.customer end
+        return a.first > b.first
+    end)
+    pause("read", 0, #all)
+
+    -- 2. read each one, with its search text
+    local cache = {}
+    for n, entry in ipairs(all) do
+        local item = { entry = entry, order = PEReadWorkOrder(entry.lines, entry.first, entry.last) }
+        PEDataHistoryText(item)
+        cache[n] = item
+        pause("read", n, #all)
+    end
+    return cache
+end
+
+-- Starts reading (or goes on reading) the work orders; nil until they are all read
+local function PEDataHistoryOrders(frame)
+    if frame.histCache then
+        return frame.histCache
+    end
+    if not frame.histReading then
+        local generation = (frame.histGeneration or 0) + 1
+        frame.histGeneration = generation
+        frame.histProgress = { stage = "find", done = 0, total = 0 }
+        local reader = coroutine.create(function() return PEDataHistoryReader(frame) end)
+        frame.histReading = reader
+        local function step()
+            if frame.histGeneration ~= generation or frame.histReading ~= reader then
+                return -- closed or refreshed meanwhile
+            end
+            local ok, result = coroutine.resume(reader)
+            if not ok then
+                frame.histReading = nil
+                frame.histCache = {}
+                if geterrorhandler then geterrorhandler()(result) end
+            elseif coroutine.status(reader) == "dead" then
+                frame.histReading = nil
+                frame.histCache = result or {}
+            else
+                C_Timer.After(0, step)
+            end
+            if frame:IsShown() and frame.view == "history" then
+                if frame.histCache then
+                    PEUpdateDataCenter()
+                elseif not frame.histOrder and frame.histProgressText then
+                    frame.summary:SetText(frame.histProgressText())
+                end
+            end
+        end
+        C_Timer.After(0, step)
+    end
+    return nil
+end
+
+-- Forgets what was read (the Data Center closed, or Refresh), and stops a reading still going on
+local function PEDataHistoryForget(frame)
+    frame.histGeneration = (frame.histGeneration or 0) + 1
+    frame.histReading = nil
+    frame.histCache = nil
+    frame.histProgress = nil
+    frame.histShown, frame.histShownFor = nil, nil
+end
+PEDataHistoryForgetFor = PEDataHistoryForget -- for the frame's scripts above
+
+local function PEDataOrderLabel(entry)
+    if entry.number == math.huge then
+        return "Open"
+    elseif entry.number % 1 == 0 then
+        return "#" .. entry.number
+    end
+    return "-"
+end
+
+local function PEDataHistoryProgressText(frame)
+    local progress = frame.histProgress or { stage = "find", done = 0, total = 0 }
+    if progress.stage == "read" then
+        return string.format("Reading work orders... %d / %d", progress.done, progress.total)
+    end
+    return string.format("Finding work orders... %d / %d customers", progress.done, progress.total)
+end
+
+local function PEDataHistoryLines(frame)
+    local all = PEDataHistoryOrders(frame)
+    frame.histProgressText = function() return PEDataHistoryProgressText(frame) end
+    if not all then
+        -- still reading: how far it got (the list comes when it is done; typing in the search box is kept)
+        frame.histRange:SetText("")
+        frame.histPrev:SetEnabled(false)
+        frame.histNext:SetEnabled(false)
+        frame.histFilter:SetText(frame.histDoneOnly and "Show: With Enchants" or "Show: All")
+        frame.summary:SetText(PEDataHistoryProgressText(frame))
+        return { { line = { order = "", customer = "|cff9d9d9dOne moment...|r" } } }, PE_DATA_LAYOUTS.history
+    end
+    local query = string.lower(strtrim(frame.histSearch:GetText() or ""))
+    local doneOnly = frame.histDoneOnly == true
+    -- the matching work orders are kept while the search and the filter stay the same, so paging is instant
+    local shown = frame.histShown
+    if not shown or frame.histShownFor ~= all or frame.histShownQuery ~= query or frame.histShownDone ~= doneOnly then
+        shown = {}
+        for _, item in ipairs(all) do
+            if (not doneOnly or #item.order.enchants > 0)
+                and (query == "" or string.find(PEDataHistoryText(item), query, 1, true)) then
+                shown[#shown + 1] = item
+            end
+        end
+        frame.histShown, frame.histShownFor, frame.histShownQuery, frame.histShownDone = shown, all, query, doneOnly
+    end
+    local pageSize = PE_DATA_HISTORY_PAGE
+    local pages = math.max(1, math.ceil(#shown / pageSize))
+    frame.histPage = math.max(1, math.min(frame.histPage or 1, pages))
+    local first = (frame.histPage - 1) * pageSize + 1
+    local last = math.min(#shown, first + pageSize - 1)
+    frame.histRange:SetText(#shown > 0 and string.format("%d-%d of %d", first, last, #shown) or "0 of 0")
+    frame.histPrev:SetEnabled(frame.histPage > 1)
+    frame.histNext:SetEnabled(frame.histPage < pages)
+    frame.histFilter:SetText(doneOnly and "Show: With Enchants" or "Show: All")
+
+    frame.summary:SetText(string.format("%d work order%s%s.\nClick a work order to see everything in it.",
+        #all, #all == 1 and "" or "s",
+        (query ~= "" or doneOnly) and string.format(", %d shown", #shown) or ""))
+    local lines = { { line = { order = "Order", customer = "Customer", done = "Done", gold = "Gold", enchants = "Enchants" } } }
+    local gold, close = YELLOW or "", ColorClose or ""
+    for i = first, last do
+        local item = shown[i]
+        local entry, order = item.entry, item.order
+        local names = {}
+        for _, name in ipairs(order.enchants) do
+            names[#names + 1] = name:gsub("^Enchant ", "")
+        end
+        lines[#lines + 1] = {
+            line = {
+                order = PEDataOrderLabel(entry),
+                customer = CapFirstLetter and CapFirstLetter(entry.customer) or entry.customer,
+                done = tostring(#order.enchants),
+                gold = order.gold ~= 0 and (gold .. PEDataGold(order.gold) .. close) or "-",
+                enchants = #names > 0 and table.concat(names, ", ") or "|cff9d9d9d-|r",
+            },
+            onClick = function()
+                frame.histOrder = item
+                PEUpdateDataCenter()
+            end,
+        }
+    end
+    if #all == 0 then
+        lines[#lines + 1] = { line = { customer = "No work orders yet." } }
+    elseif #shown == 0 then
+        lines[#lines + 1] = { line = { customer = "No work orders match." } }
+    end
+    return lines, PE_DATA_LAYOUTS.history
+end
+
+-- one work order: every line, oldest first
+local function PEDataHistoryDetail(frame)
+    local item = frame.histOrder
+    local entry, order = item.entry, item.order
+    local gold, close = YELLOW or "", ColorClose or ""
+    local who = CapFirstLetter and CapFirstLetter(entry.customer) or entry.customer
+    local label = PEDataOrderLabel(entry)
+    frame.summary:SetText(string.format("%s%s\nEnchants done: %d. Gold: %s%s%s\nEvery line of the work order, oldest first.",
+        label == "Open" and "Open work order" or ("Work order " .. label), " - " .. who,
+        #order.enchants, gold, PEDataGold(order.gold), close))
+    local out = {}
+    for i = entry.first, entry.last do
+        local line = entry.lines[i]
+        if type(line) == "string" and line ~= "" then
+            out[#out + 1] = line
+        end
+    end
+    frame.histLines:SetText(#out > 0 and table.concat(out, "\n") or "|cff9d9d9d(no lines)|r")
+end
+
+function PEUpdateDataCenter()
+    local frame = PEDataFrame
+    if not frame then return end
+    local view = frame.view or "enchants"
+    frame.viewLabel:SetText(PE_DATA_VIEWS[PEDataViewIndex(view)].name)
+
     local lines, layout
-    if detail then
-        lines, layout = PEDataOrderLines(frame, detail)
-        frame.backButton:Show()
+    local ratingsView = view == "ratings" and PERatingList ~= nil
+    -- the search box: only on the list of customers
+    local showSearch = ratingsView and not frame.ratingKey
+    frame.search:SetShown(showSearch)
+    frame.search.header:SetShown(showSearch)
+    -- Customer History's controls: on its list
+    local historyView = view == "history"
+    -- Clear Ratings: only on one customer's ratings, when there are some
+    local ratingEntry = ratingsView and frame.ratingKey and ProEnchantersOptions.CustomerRatings
+        and ProEnchantersOptions.CustomerRatings[frame.ratingKey]
+    local showClear = ratingEntry and type(ratingEntry.ratings) == "table" and #ratingEntry.ratings > 0 or false
+    if not showClear or not frame.clearRatings:IsShown() then
+        frame.clearRatings.confirmUntil = 0
+        frame.clearRatings:SetText("Clear Ratings")
+    end
+    frame.clearRatings:SetShown(showClear)
+    local historyList = historyView and not frame.histOrder
+    for _, control in ipairs({ frame.histSearch, frame.histSearch.header, frame.histFilter, frame.histPrev,
+        frame.histRange, frame.histNext }) do
+        control:SetShown(historyList)
+    end
+    frame.histLines:SetShown(historyView and frame.histOrder ~= nil)
+    frame.summary:ClearAllPoints()
+    if historyList then
+        frame.summary:SetPoint("TOPLEFT", frame.child, "TOPLEFT", 10, -68)
+    elseif showSearch then
+        frame.summary:SetPoint("TOPLEFT", frame.child, "TOPLEFT", 10, -40)
     else
-        lines, layout = PEDataEnchantLines(frame, rows, totals)
+        frame.summary:SetPoint("TOPLEFT", frame.child, "TOPLEFT", 10, -10)
+    end
+
+    if historyView and frame.histOrder then
+        PEDataHistoryDetail(frame)
+        frame.backButton:Show()
+        for index = 1, #(frame.rows or {}) do
+            frame.rows[index]:Hide()
+        end
+        frame.listBg:ClearAllPoints()
+        frame.listBg:SetPoint("TOPLEFT", frame.histLines, "TOPLEFT", -5, 5)
+        frame.listBg:SetPoint("BOTTOMRIGHT", frame.histLines, "BOTTOMRIGHT", 5, -5)
+        local height = (tonumber(frame.summary:GetStringHeight()) or 30) + (tonumber(frame.histLines:GetStringHeight()) or 0) + 70
+        frame.child:SetHeight(math.max(550, height))
+        local viewKey = "history:" .. tostring(frame.histOrder)
+        if frame.scrollFrame and frame.lastView ~= viewKey then
+            frame.scrollFrame:SetVerticalScroll(0)
+        end
+        frame.lastView = viewKey
+        return
+    end
+
+    if historyView then
+        lines, layout = PEDataHistoryLines(frame)
         frame.backButton:Hide()
+    elseif ratingsView then
+        if frame.ratingKey then
+            lines, layout = PEDataRatingHistoryLines(frame)
+        end
+        if not lines then
+            lines, layout = PEDataRatingLines(frame)
+            frame.backButton:Hide()
+        else
+            frame.backButton:Show()
+        end
+    else
+        local rows, totals = PEDataCenterRows()
+        local detail
+        if frame.detailKey then
+            for _, row in ipairs(rows) do
+                if row.key == frame.detailKey then
+                    detail = row
+                    break
+                end
+            end
+            if not detail then
+                frame.detailKey = nil -- that enchant is no longer in the newest work orders
+            end
+        end
+        if detail then
+            lines, layout = PEDataOrderLines(frame, detail)
+            frame.backButton:Show()
+        else
+            lines, layout = PEDataEnchantLines(frame, rows, totals)
+            frame.backButton:Hide()
+        end
     end
 
     for index, entry in ipairs(lines) do
@@ -792,13 +1464,24 @@ function PEUpdateDataCenter()
     frame.listBg:SetPoint("BOTTOMRIGHT", lastRow, "BOTTOMRIGHT", 0, -5)
 
     local summaryHeight = math.max(tonumber(frame.summary:GetStringHeight()) or 0, 30)
-    frame.child:SetHeight(math.max(550, #lines * PE_DATA_ROW_HEIGHT + summaryHeight + 50))
-    -- back to the top when switching between the enchant list and an enchant's work orders
-    local view = frame.detailKey or ""
-    if frame.scrollFrame and frame.lastView ~= view then
+    frame.child:SetHeight(math.max(550, #lines * PE_DATA_ROW_HEIGHT + summaryHeight + 50 + (showSearch and 30 or 0)
+        + (historyList and 58 or 0)))
+    -- back to the top when switching between views, lists and pages
+    local viewKey = view .. ":" .. tostring(frame.detailKey or "") .. ":" .. tostring(frame.ratingKey or "") .. ":" ..
+        (historyList and (tostring(frame.histPage) .. ":" .. tostring(frame.histDoneOnly) .. ":" .. (frame.histSearch:GetText() or "")) or "")
+    if frame.scrollFrame and frame.lastView ~= viewKey then
         frame.scrollFrame:SetVerticalScroll(0)
     end
-    frame.lastView = view
+    frame.lastView = viewKey
+end
+
+-- As its own window (/pedata) or as a page of the settings window (Settings > Data Center, 15.1.6): the title
+-- and the Close / "< Back to Settings" button follow
+local function PEDataCenterMode(frame, fromSettings)
+    frame.peFromSettings = fromSettings or nil
+    frame.titleHeader:SetText(fromSettings and "Pro Enchanters Settings  >  Data Center" or "Pro Enchanters Data Center")
+    frame.closeButton:SetText(fromSettings and "< Back to Settings" or "Close")
+    frame.closeButton:SetWidth(fromSettings and 130 or 50)
 end
 
 function PEToggleDataCenter()
@@ -806,7 +1489,24 @@ function PEToggleDataCenter()
     if PEDataFrame:IsShown() then
         PEDataFrame:Hide()
     else
+        PEDataCenterMode(PEDataFrame, false)
         PEDataFrame:Show()
+    end
+end
+
+-- Settings > Data Center: opens in the place of the settings window, like its other pages
+function PEOpenDataCenterFromSettings()
+    PEDataFrame = PEDataFrame or PECreateDataFrame()
+    local optionsFrame = ProEnchantersOptionsFrame
+    PEDataCenterMode(PEDataFrame, true)
+    local left, top = optionsFrame and optionsFrame:GetLeft(), optionsFrame and optionsFrame:GetTop()
+    if left and top then
+        PEDataFrame:ClearAllPoints()
+        PEDataFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
+    PEDataFrame:Show()
+    if optionsFrame then
+        optionsFrame:Hide()
     end
 end
 
@@ -814,3 +1514,20 @@ SLASH_PEDATA1 = "/pedata"
 SlashCmdList["PEDATA"] = function()
     PEToggleDataCenter()
 end
+
+-- The What's New window (WhatsNew.lua) uses the same colours, font, scroll bar and buttons. The colours are
+-- locals in this file, so they are handed over as a table, read from the saved colour settings each call.
+function PEWindowColors()
+    PELoadDataColors()
+    return {
+        border = BorderColorOpaque,
+        background = SettingsWindowBackgroundOpaque,
+        topBar = TopBarColorOpaque,
+        bottomBar = BottomBarColorOpaque,
+        panel = MainWindowBackgroundTrans,
+        scrollBg = ButtonDisabled,
+        font = UIFontBasic,
+    }
+end
+PEWindowStyleScrollBar = PEStyleScrollBar
+PEWindowBarButton = PEBarButton

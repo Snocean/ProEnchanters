@@ -1,9 +1,9 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: |cFF800080ProEnchanters
 ## Notes: Set of tools used for creating a better work flow while running enchanting services for other players, /pe to open the main window or use the minimap/addon compartment buttons
 ## IconTexture: Interface\AddOns\ProEnchanters\custom_icon.tga
 ## Author: EffinOwen
-## Version: 14.4
+## Version: 15.2.8
 ## SavedVariables: ProEnchantersOptions, ProEnchantersLog, ProEnchantersSessionLog, ProEnchantersTradeHistory, ProEnchantersWorkOrderFrames, ProEnchantersDB, ProEnchantersTables, ProEnchantersMsgLogHistory
 ## SavedVariablesPerCharacter: ProEnchantersCharOptions
 ## AddonCompartmentFunc: PE_OnAddonCompartmentClick
@@ -21,3 +21,9 @@ Helper_Forever.lua
 MessageVariables.lua
 ProEnchanters_Forever.lua
 DataCenter.lua
+BotCounter.lua
+PatchNotes.lua
+WhatsNew.lua
+QuestionTriggers.lua
+OtherServices.lua
+CustomerRatings.lua

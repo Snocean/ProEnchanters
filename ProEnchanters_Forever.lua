@@ -3,7 +3,8 @@
 local print = PEPrint or print
 
 -- First Initilizations
-local version = "v14.4"
+local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+local version = metadata and metadata("ProEnchanters", "Version") or ""
 ProEnchantersOptions = ProEnchantersOptions or {}
 ProEnchantersCharOptions = ProEnchantersCharOptions or {}
 ProEnchantersLog = ProEnchantersLog or {}
@@ -33,15 +34,11 @@ function PEAddSpellToTooltip(spellId)
 	end
 end
 
--- SetRaidTarget is a protected function on the mainline UI engine (WoW Forever):
--- calling it from addon code raises ADDON_ACTION_FORBIDDEN and the "blocked from
--- an action only available to the Blizzard UI" popup. The raid icon put on the
--- player when a customer joins the group is therefore only set on Classic clients.
+-- SetRaidTarget is a protected function on the mainline UI engine (WoW Forever): calling it from addon code raises
+-- ADDON_ACTION_FORBIDDEN. There a glowing button with the icon is shown instead, which the player clicks
+-- (PEApplyRaidIcon in Helper_Forever.lua). Classic clients still get it set directly.
 function PESetPlayerRaidIcon(iconIndex)
-	if WOW_PROJECT_ID == 18 then
-		return
-	end
-	SetRaidTarget(GetUnitName("player"), iconIndex)
+	PEApplyRaidIcon(iconIndex)
 end
 local enchantButtons = {}
 local enchantFilterCheckboxes = {}
@@ -89,11 +86,12 @@ local normHeight = 630
 local tradeYoffset = 0
 local target = ""
 local isConnected = true
--- Outgoing messages go through PESendChatMessage (MessageVariables.lua), which
--- expands LOCATION, MAPPIN and PROFLINK; plain SendChatMessage without it.
+-- Outgoing messages go through the chat queue (PEQueueChatMessage, MessageVariables.lua): lines to one
+-- player, party, raid or guild go out in order, each after the one before it is sent; LOCATION, MAPPIN and
+-- PROFLINK are expanded. Plain SendChatMessage without it.
 -- Resolved at call time, so the TOC load order of the two files does not matter.
 local SendChatMessage = function(...)
-	return (PESendChatMessage or _G.SendChatMessage)(...)
+	return (PEQueueChatMessage or PESendChatMessage or _G.SendChatMessage)(...)
 end
 local LSM = LibStub("LibSharedMedia-3.0")
 local LibDD = LibStub:GetLibrary("LibUIDropDownMenu-4.0")
@@ -134,15 +132,15 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 				GameTooltip:ClearLines()
 				GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 				GameTooltip:AddLine(" ");
-				GameTooltip:AddLine("|cFFFFFFFFLeftclick:|r |cFFFFFF00Open|r")
+				GameTooltip:AddLine("|cFFFFFFFFLeft-click:|r |cFFFFFF00Open|r")
 				local autoInviteColor = ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFShift+Leftclick:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Left-click:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
 				local pauseInviteColor = ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFAlt+Leftclick:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
+				GameTooltip:AddLine("|cFFFFFFFFAlt+Left-click:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
 				local workClosedColor = ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFRightclick:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
-				GameTooltip:AddLine("|cFFFFFFFFShift-Rightclick:|r |cFFFFFF00Reset Frame Pos and Size|r")
-				GameTooltip:AddLine("|cFFFFFFFFCtrl-Leftclick:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
+				GameTooltip:AddLine("|cFFFFFFFFRight-click:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Right-click:|r |cFFFFFF00Reset Frame Pos and Size|r")
+				GameTooltip:AddLine("|cFFFFFFFFCtrl+Left-click:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
 				-- Update the checkbox state
 				if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.PauseInviteCheckbox then
 					ProEnchantersWorkOrderFrame.PauseInviteCheckbox:SetChecked(ProEnchantersCharOptions["PauseInvites"])
@@ -150,21 +148,22 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 			elseif IsShiftKeyDown() then
 				ProEnchantersCharOptions["AutoInvite"] = not ProEnchantersCharOptions["AutoInvite"]
 				AutoInvite = ProEnchantersCharOptions["AutoInvite"]
+				PERefreshBoPState()
 				print("|cFF800080ProEnchanters|r: \"Auto Invite\" is now " ..
 					(ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00enabled|r" or "|cFFFF0000disabled|r"))
 				-- Update Tooltip
 				GameTooltip:ClearLines()
 				GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 				GameTooltip:AddLine(" ");
-				GameTooltip:AddLine("|cFFFFFFFFLeftclick:|r |cFFFFFF00Open|r")
+				GameTooltip:AddLine("|cFFFFFFFFLeft-click:|r |cFFFFFF00Open|r")
 				local autoInviteColor = ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFShift+Leftclick:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Left-click:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
 				local pauseInviteColor = ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFAlt+Leftclick:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
+				GameTooltip:AddLine("|cFFFFFFFFAlt+Left-click:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
 				local workClosedColor = ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFRightclick:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
-				GameTooltip:AddLine("|cFFFFFFFFShift-Rightclick:|r |cFFFFFF00Reset Frame Pos and Size|r")
-				GameTooltip:AddLine("|cFFFFFFFFCtrl-Leftclick:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
+				GameTooltip:AddLine("|cFFFFFFFFRight-click:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Right-click:|r |cFFFFFF00Reset Frame Pos and Size|r")
+				GameTooltip:AddLine("|cFFFFFFFFCtrl+Left-click:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
 				-- Update the checkbox state
 				if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.AutoInviteCheckbox then
 					ProEnchantersWorkOrderFrame.AutoInviteCheckbox:SetChecked(ProEnchantersCharOptions["AutoInvite"])
@@ -183,21 +182,22 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 				PEResetFramePositionAndSize()
 			else
 				ProEnchantersCharOptions["WorkWhileClosed"] = not ProEnchantersCharOptions["WorkWhileClosed"]
+				PERefreshBoPState()
 				print("|cFF800080ProEnchanters|r: \"Work while closed\" is now " ..
 					(ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00enabled|r" or "|cFFFF0000disabled|r"))
 				-- Refresh Tooltip
 				GameTooltip:ClearLines()
 				GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 				GameTooltip:AddLine(" ");
-				GameTooltip:AddLine("|cFFFFFFFFLeftclick:|r |cFFFFFF00Open|r")
+				GameTooltip:AddLine("|cFFFFFFFFLeft-click:|r |cFFFFFF00Open|r")
 				local autoInviteColor = ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFShift+Leftclick:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Left-click:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
 				local pauseInviteColor = ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFAlt+Leftclick:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
+				GameTooltip:AddLine("|cFFFFFFFFAlt+Left-click:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
 				local workClosedColor = ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00" or "|cFFFF0000"
-				GameTooltip:AddLine("|cFFFFFFFFRightclick:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
-				GameTooltip:AddLine("|cFFFFFFFFShift-Rightclick:|r |cFFFFFF00Reset Frame Pos and Size|r")
-				GameTooltip:AddLine("|cFFFFFFFFCtrl-Leftclick:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
+				GameTooltip:AddLine("|cFFFFFFFFRight-click:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
+				GameTooltip:AddLine("|cFFFFFFFFShift+Right-click:|r |cFFFFFF00Reset Frame Pos and Size|r")
+				GameTooltip:AddLine("|cFFFFFFFFCtrl+Left-click:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
 				-- Update the checkbox states
 				if ProEnchantersSettingsFrame and ProEnchantersSettingsFrame.WorkWhileClosedCheckbox then
 					ProEnchantersSettingsFrame.WorkWhileClosedCheckbox:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
@@ -214,15 +214,15 @@ local PELDB = LibStub("LibDataBroker-1.1"):NewDataObject("ProEnchanters", {
 		GameTooltip:SetPoint("TOPRIGHT", anchor, "BOTTOMLEFT")
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFLeftclick:|r |cFFFFFF00Open|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft-click:|r |cFFFFFF00Open|r")
 		local autoInviteColor = ProEnchantersCharOptions["AutoInvite"] and "|cFF00FF00" or "|cFFFF0000"
-		GameTooltip:AddLine("|cFFFFFFFFShift+Leftclick:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
+		GameTooltip:AddLine("|cFFFFFFFFShift+Left-click:|r " .. autoInviteColor .. "Toggle: Auto Invite|r")
 		local pauseInviteColor = ProEnchantersCharOptions["PauseInvites"] and "|cFF00FF00" or "|cFFFF0000"
-		GameTooltip:AddLine("|cFFFFFFFFAlt+Leftclick:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
+		GameTooltip:AddLine("|cFFFFFFFFAlt+Left-click:|r " .. pauseInviteColor .. "Toggle: Pause Invites|r")
 		local workClosedColor = ProEnchantersCharOptions["WorkWhileClosed"] and "|cFF00FF00" or "|cFFFF0000"
-		GameTooltip:AddLine("|cFFFFFFFFRightclick:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
-		GameTooltip:AddLine("|cFFFFFFFFShift-Rightclick:|r |cFFFFFF00Reset Frame Pos and Size|r")
-		GameTooltip:AddLine("|cFFFFFFFFCtrl-Leftclick:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
+		GameTooltip:AddLine("|cFFFFFFFFRight-click:|r " .. workClosedColor .. "Toggle: Work While Closed|r")
+		GameTooltip:AddLine("|cFFFFFFFFShift+Right-click:|r |cFFFFFF00Reset Frame Pos and Size|r")
+		GameTooltip:AddLine("|cFFFFFFFFCtrl+Left-click:|r |cFFFFFF00Hide button, /pe minimap to re-enable|r")
 		GameTooltip:Show()
 	end,
 	OnLeave = function(self)
@@ -308,8 +308,13 @@ end
 local peFontString = "Interface\\AddOns\\ProEnchanters\\Fonts\\PTSansNarrow.TTF"
 
 if LocalLanguage == "Chinese" or LocalLanguage == "Taiwanese" or LocalLanguage == "Korean" then
-	--print("local language returned as chinese or taiwanese or korean")
-	peFontString = ""
+	-- PT Sans has no Chinese or Korean letters, so these clients use the game's own font. It has to be a real
+	-- font file: SetFont("") is an error ("Invalid font asset (): file not found") and the text gets no font.
+	peFontString = (GameFontHighlight and GameFontHighlight:GetFont()) or STANDARD_TEXT_FONT
+	if type(peFontString) ~= "string" or peFontString == "" then
+		peFontString = (GetLocale() == "koKR" and "Fonts\\2002.TTF") or (GetLocale() == "zhTW" and "Fonts\\bLEI00D.ttf")
+			or "Fonts\\ARKai_T.ttf"
+	end
 end
 
 local UIFontBasic = CreateFont("ProEnchantersUIFont")
@@ -358,7 +363,9 @@ local function findEnchantByKeyAndLanguage(msg)
 end
 
 
-function InviteUnitPEAddon(name, invtype)
+-- auto: an automatic invite from a request in chat (not a click). With an invite delay, an automatic invite is
+-- dropped when the player was put on the Ignored Players list during the wait (15.2.7)
+function InviteUnitPEAddon(name, invtype, auto)
 	if invtype == nil then
 		invtype = "nonexist"
 	end
@@ -367,8 +374,8 @@ function InviteUnitPEAddon(name, invtype)
 		print("InviteUnitPEAddon invtype: " .. invtype)
 	end
 	PELastInvited = name
-	local nameCheck = string.lower(name)
-	local selfnameCheck = string.lower(selfPlayerName)
+	local nameCheck = PEAddonInviteKey(name)
+	local selfnameCheck = PEAddonInviteKey(selfPlayerName or (UnitName and UnitName("player")) or "")
 	local maxPartySize = tonumber(ProEnchantersOptions["MaxPartySize"]) or 40
 	local currentPartySize = 0
 	local isInGroup = IsInGroup()
@@ -403,6 +410,9 @@ function InviteUnitPEAddon(name, invtype)
 
 	if ProEnchantersOptions["DelayInviteTime"] > 0 then
 		C_Timer.After(ProEnchantersOptions["DelayInviteTime"], function()
+			if auto and PEIsIgnoredPlayer and PEIsIgnoredPlayer(name) then
+				return
+			end
 			if maxPartySize > currentPartySize then
 
 				if ProEnchantersOptions["DebugLevel"] == 40 then
@@ -422,7 +432,7 @@ function InviteUnitPEAddon(name, invtype)
 					if currentPartySize >= 4 then
 						if ProEnchantersOptions["DebugLevel"] == 40 then
 							-- line to add to table
-							local debugline = "Current party is is greater than 4, converting to raid"
+							local debugline = "Current party size is greater than 4, converting to raid"
 							table.insert(ProEnchantersTables["DebugResult"], debugline)
 						end
 						--C_PartyInfo.ConvertToRaid()
@@ -433,31 +443,27 @@ function InviteUnitPEAddon(name, invtype)
 					end
 				end
 				if raidConvert == true then
-					if not string.find(selfnameCheck, nameCheck, 1, true) then
+					if nameCheck ~= selfnameCheck then -- never invite yourself (a whole-name check: "Tree" is not "Tree Boggler")
 						if ProEnchantersCharOptions["TrimServerName"] == true then
+							AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 							C_Timer.After(1, function()
 								C_PartyInfo.InviteUnit(nametrim)
-								--print(nametrim)
-								AddToAddonInvited(capPlayerName, invtype)
 							end)
 						else
+							AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 							C_Timer.After(1, function()
 								C_PartyInfo.InviteUnit(name)
-								--print(name)
-								AddToAddonInvited(capPlayerName, invtype)
 							end)
 						end
 					end
 				else
-					if not string.find(selfnameCheck, nameCheck, 1, true) then
+					if nameCheck ~= selfnameCheck then -- never invite yourself (a whole-name check: "Tree" is not "Tree Boggler")
 						if ProEnchantersCharOptions["TrimServerName"] == true then
+							AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 							C_PartyInfo.InviteUnit(nametrim)
-							--print(nametrim)
-							AddToAddonInvited(capPlayerName, invtype)
 						else
+							AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 							C_PartyInfo.InviteUnit(name)
-							--print(name)
-							AddToAddonInvited(capPlayerName, invtype)
 						end
 					end
 				end
@@ -501,7 +507,7 @@ function InviteUnitPEAddon(name, invtype)
 					if currentPartySize >= 4 then
 						if ProEnchantersOptions["DebugLevel"] == 40 then
 							-- line to add to table
-							local debugline = "Current party is is greater than 4, converting to raid"
+							local debugline = "Current party size is greater than 4, converting to raid"
 							table.insert(ProEnchantersTables["DebugResult"], debugline)
 						end
 					--ConvertToRaid()
@@ -512,31 +518,27 @@ function InviteUnitPEAddon(name, invtype)
 				end
 			end
 			if raidConvert == true then
-				if not string.find(selfnameCheck, nameCheck, 1, true) then
+				if nameCheck ~= selfnameCheck then -- never invite yourself (a whole-name check: "Tree" is not "Tree Boggler")
 					if ProEnchantersCharOptions["TrimServerName"] == true then
+						AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 						C_Timer.After(1, function()
 							C_PartyInfo.InviteUnit(nametrim)
-							--print(nametrim)
-							AddToAddonInvited(capPlayerName, invtype)
 						end)
 					else
+						AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 						C_Timer.After(1, function()
 							C_PartyInfo.InviteUnit(name)
-							--print(name)
-							AddToAddonInvited(capPlayerName, invtype)
 						end)
 					end
 				end
 			else
-				if not string.find(selfnameCheck, nameCheck, 1, true) then
+				if nameCheck ~= selfnameCheck then -- never invite yourself (a whole-name check: "Tree" is not "Tree Boggler")
 					if ProEnchantersCharOptions["TrimServerName"] == true then
+						AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 						C_PartyInfo.InviteUnit(nametrim)
-						--print(nametrim)
-						AddToAddonInvited(capPlayerName, invtype)
 					else
+						AddToAddonInvited(capPlayerName, invtype, true) -- before the invite, so a quick accept is still known
 						C_PartyInfo.InviteUnit(name)
-						--print(name)
-						AddToAddonInvited(capPlayerName, invtype)
 					end
 				end
 			end
@@ -591,11 +593,7 @@ StaticPopupDialogs["INVITE_PLAYER_POPUP"] = {
 		-- AddonInvite = true
 		PEPlayerInvited[playerName] = msg
 		-- asked through an Enchant Specific Trigger: that enchant's message, and the enchant on the work order
-		local specific = PEMatchEnchantTrigger(msg, author2)
-		if specific then
-			PESetSpecificPending(playerName, specific)
-			PEApplySpecificPending(playerName)
-		end
+		PENoteCustomerRequest(playerName, PEMatchEnchantTrigger(msg, author2))
 		-- Add message to msg logs as well
 		if ProEnchantersOptions["PopUpWhispersOnly"] == true then
 			local autoInvMsg2 = PEInviteMessageFor(playerName)
@@ -664,93 +662,129 @@ local function WorkOrderPopup(playerName)
     PEPopUpLoad(false, index)
 end
 
-function PEDelayedWorkOrder(playerName)
-	local capPlayerName = CapFirstLetter(playerName)
-	if ProEnchantersOptions["WelcomeMsg"] then
-		local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-		local FullWelcomeMsg = string.gsub(WelcomeMsg, "CUSTOMER", capPlayerName)
-		if FullWelcomeMsg == "" then
-			local playerName = string.lower(playerName)
-			if ProEnchantersOptions["DebugLevel"] == 50 then
-				-- line to add to table
-				local debugline = "DelayedWorkOrder (no welcome message)"
-				if playerName then
-					debugline = debugline .. " CreateCusWorkOrder for " .. playerName
-				else
-					debugline = debugline .. " CreateCusWorkOrder for invalid name"
-				end
-				-- Add to table
-				table.insert(ProEnchantersTables["DebugResult"], debugline)
-			end
-			CreateCusWorkOrder(playerName)
-		elseif ProEnchantersOptions["WhisperWelcomeMsg"] == true then
-			if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-				local addonInviteCheck, addonInviteType = CheckIfAddonInvited(capPlayerName)
-				if addonInviteCheck == true then
-					SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-					RemoveFromAddonInvited(capPlayerName)
-				end
-			else
-				SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-			end
-			local playerName = string.lower(playerName)
-			if ProEnchantersOptions["DebugLevel"] == 50 then
-				-- line to add to table
-				local debugline = "DelayedWorkOrder (whisperwelcome)"
-				if playerName then
-					debugline = debugline .. " CreateCusWorkOrder for " .. playerName
-				else
-					debugline = debugline .. " CreateCusWorkOrder for invalid name"
-				end
-				-- Add to table
-				table.insert(ProEnchantersTables["DebugResult"], debugline)
-			end
-			CreateCusWorkOrder(playerName)
-		else
-			if ProEnchantersOptions["NoWelcomeManualInvites"] == true then -- and NonAddonInvite == true then
-				-- NonAddonInvite = false
-				local addonInviteCheck, addonInviteType = CheckIfAddonInvited(capPlayerName)
-				if addonInviteCheck == true then
-					SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-					RemoveFromAddonInvited(capPlayerName)
-				end
-				local playerName = string.lower(playerName)
-				if ProEnchantersOptions["DebugLevel"] == 50 then
-					-- line to add to table
-					local debugline = "DelayedWorkOrder (nomanualinvite)"
-					if playerName then
-						debugline = debugline .. " CreateCusWorkOrder for " .. playerName
-					else
-						debugline = debugline .. " CreateCusWorkOrder for invalid name"
-					end
-					-- Add to table
-					table.insert(ProEnchantersTables["DebugResult"], debugline)
-				end
-				CreateCusWorkOrder(playerName)
-			else
-				SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-				local playerName = string.lower(playerName)
+-- ---------------------------------------------------------------------------
+-- Welcome message when a player joins your party or raid
+--
+-- Sent when you are the group leader and Work While Closed is on, or the main window is open.
+-- With "Do not send a welcome message to manually invited players" on, only players the addon invited
+-- get it (auto invite, the pop up's Invite, an invite word whisper, the Invite buttons of the context menu,
+-- work orders and the message log), see PEWasAddonInvited. Each player who joins is handled on their own,
+-- so several invites at once, or players joining in a different order than they were invited, all work.
+-- ---------------------------------------------------------------------------
+PE_DEFAULT_WELCOME_MSG = "Hello there CUSTOMER o/, feel free to trade when ready!"
 
-				if ProEnchantersOptions["DebugLevel"] == 50 then
-					-- line to add to table
-					local debugline = "DelayedWorkOrder"
-					if playerName then
-						debugline = debugline .. " CreateCusWorkOrder for " .. playerName
-					else
-						debugline = debugline .. " CreateCusWorkOrder for invalid name"
-					end
-					-- Add to table
-					table.insert(ProEnchantersTables["DebugResult"], debugline)
-				end
-				
-				CreateCusWorkOrder(playerName)
-			end
-		end
+-- Sends the welcome message to playerName if the settings allow it. addonInvited: did the addon invite them.
+function PESendWelcomeMessage(playerName, addonInvited)
+	local welcome = ProEnchantersOptions["WelcomeMsg"]
+	if welcome == nil then
+		welcome = PE_DEFAULT_WELCOME_MSG
+	end
+	local capPlayerName = CapFirstLetter(playerName)
+	local fullWelcomeMsg = string.gsub(welcome, "CUSTOMER", capPlayerName)
+	if fullWelcomeMsg == "" then
+		return false -- the welcome message was left empty on purpose
+	end
+	if ProEnchantersOptions["NoWelcomeManualInvites"] == true and not addonInvited then
+		return false
+	end
+	if ProEnchantersOptions["WhisperWelcomeMsg"] == true then
+		SendChatMessage(fullWelcomeMsg, "WHISPER", nil, playerName)
+	else
+		SendChatMessage(fullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
+	end
+	return true
+end
+
+function PEDebugJoin(label, playerName)
+	if ProEnchantersOptions["DebugLevel"] == 50 and ProEnchantersTables and ProEnchantersTables["DebugResult"] then
+		table.insert(ProEnchantersTables["DebugResult"], label .. " CreateCusWorkOrder for : " .. tostring(playerName))
 	end
 end
 
+-- Someone else in the group is its leader (so it is not your group), as far as the game says yet
+local function PEOtherGroupLeader()
+	if IsInRaid and IsInRaid() then
+		for i = 1, 40 do
+			local unit = "raid" .. i
+			if UnitExists and UnitExists(unit) and not UnitIsUnit(unit, "player") and UnitIsGroupLeader(unit) then
+				return true
+			end
+		end
+		return false
+	end
+	for i = 1, 4 do
+		local unit = "party" .. i
+		if UnitExists and UnitExists(unit) and UnitIsGroupLeader(unit) then
+			return true
+		end
+	end
+	return false
+end
+
+PE_JOIN_LEADER_WAIT = 10 -- seconds to wait for the game to mark you as the leader of a group this join just formed
+
+-- "Tree Boggler joins the party." / "... has joined the raid group": kind is "party" or "raid".
+-- attempt: when the group was only just formed by this join the game can take a few seconds to mark you as its
+-- leader, so the check is tried again every half second for up to PE_JOIN_LEADER_WAIT seconds, as long as no one
+-- else is the leader. Before 15.1.6 it gave up after 1.5 seconds, and the first customer of a new group then
+-- often got no welcome message and no work order.
+function PEOnPlayerJoinedGroup(playerName, kind, attempt)
+	if type(playerName) ~= "string" or playerName == "" then
+		return
+	end
+	PEClearAutoInviteDelay(playerName) -- they accepted: a later request from chat invites them again
+	attempt = attempt or 1
+	if GroupLeaderCheck() ~= true then
+		local waiting = not PEOtherGroupLeader() and not (UnitIsGroupAssistant and UnitIsGroupAssistant("player") == true)
+		if waiting and attempt < PE_JOIN_LEADER_WAIT * 2 and C_Timer and C_Timer.After then
+			C_Timer.After(0.5, function() PEOnPlayerJoinedGroup(playerName, kind, attempt + 1) end)
+		else
+			RemoveFromAddonInvited(playerName) -- not your group: nothing to send, nothing to keep
+		end
+		return
+	end
+	-- Create Msg Logging for player if doesn't exist
+	PECheckIfMsgShouldLog(string.lower(playerName), "groupjoin")
+	local active = ProEnchantersCharOptions["WorkWhileClosed"] == true
+		or (ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible())
+	if not active then
+		RemoveFromAddonInvited(playerName)
+		return
+	end
+
+	-- decided now, while the addon's invite is fresh; the list entry is used up either way
+	local addonInvited = PEWasAddonInvited(playerName)
+	RemoveFromAddonInvited(playerName)
+
+	PESetPlayerRaidIcon(ProEnchantersOptions["RaidIcon"]) -- the current setting (PESetRaidIcon is only read at login)
+	if ProEnchantersOptions["EnablePartyJoinSound"] == true then
+		PESound(ProEnchantersOptions["PartyJoinSound"])
+	end
+	local lowerName = string.lower(playerName)
+	-- the welcome message goes out when they join, also with Delay Work Order on (only the work order waits)
+	PESendWelcomeMessage(playerName, addonInvited)
+	-- "Delay work order creation on non-addon invited players": only players you invited by hand get the pop up,
+	-- players the addon invited get their work order right away
+	if ProEnchantersOptions["DelayWorkOrder"] == true and not addonInvited then
+		WorkOrderPopup(playerName)
+	else
+		PEDebugJoin("LocalPlayerJoins" .. (kind == "raid" and "Raid" or "Party"), lowerName)
+		CreateCusWorkOrder(lowerName)
+	end
+	if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
+		ProEnchantersCustomerNameEditBox:SetText(CapFirstLetter(lowerName))
+	end
+end
+
+-- The delayed work order pop up's Create: the work order (the welcome message already went out when they joined)
+function PEDelayedWorkOrder(playerName)
+	local lowerName = string.lower(playerName)
+	PEDebugJoin("DelayedWorkOrder", lowerName)
+	CreateCusWorkOrder(lowerName)
+end
+
 StaticPopupDialogs["CREATE_WORKORDER_POPUP"] = {
-	text = "Create work order for %s ?",
+	text = "Create work order for %s?",
 	button1 = "Create",
 	button2 = "Cancel",
 	OnAccept = function(self, playerName)
@@ -771,7 +805,9 @@ local function RepositionEnchantsFrame(WorkOrderEnchantsFrame)
 			--WorkOrderEnchantsFrame:SetSize(230, 630)
 			WorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
 		else
-			WorkOrderEnchantsFrame:SetSize(230, 630)
+			-- the height follows the main window, the width is the player's (more columns when wider)
+			WorkOrderEnchantsFrame:SetWidth(math.min(math.max(WorkOrderEnchantsFrame:GetWidth() or PE_ENCHANTS_MIN_WIDTH,
+				PE_ENCHANTS_MIN_WIDTH), PE_ENCHANTS_MAX_WIDTH))
 			WorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
 			WorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMRIGHT", -1, 0)
 		end
@@ -789,15 +825,21 @@ end
 -- Settings sub pages (opened from the settings window, which hides while they are open)
 function PEAnySettingsPageShown()
 	local pages = { "ProEnchantersTriggersFrame", "ProEnchantersIgnoredPlayersFrame", "ProEnchantersEnchantTriggersFrame",
-		"ProEnchantersWhisperTriggersFrame", "ProEnchantersImportFrame", "ProEnchantersCreditsFrame",
-		"ProEnchantersColorsFrame", "ProEnchantersGoldFrame", "ProEnchantersSoundsFrame" }
+		"ProEnchantersQuestionTriggersFrame", "ProEnchantersBreakdownFrame", "ProEnchantersWhisperTriggersFrame", "ProEnchantersImportFrame", "ProEnchantersCreditsFrame",
+		"ProEnchantersColorsFrame", "ProEnchantersGoldFrame", "ProEnchantersSoundsFrame", "ProEnchantersOtherServicesFrame" }
 	for _, name in ipairs(pages) do
 		local page = _G[name]
 		if page and page:IsShown() then
 			return true
 		end
 	end
-	return false
+	-- the Data Center, when it was opened from the settings window (not with /pedata)
+	local botFrame = _G.ProEnchantersBotCounterFrame
+	if botFrame ~= nil and botFrame.peFromSettings == true and botFrame:IsShown() then
+		return true
+	end
+	local dataFrame = _G.ProEnchantersDataFrame
+	return dataFrame ~= nil and dataFrame.peFromSettings == true and dataFrame:IsShown()
 end
 
 -- Minimap button / addon compartment Shift+Right-click: "Reset Frame Pos and Size".
@@ -811,6 +853,9 @@ function PEResetFramePositionAndSize()
 		mainFrame:ClearAllPoints()
 		mainFrame:SetPoint("CENTER", UIParent, "CENTER")
 		mainFrame:SetSize(455, 630) -- Set to default size
+		if ProEnchantersWorkOrderEnchantsFrame then
+			ProEnchantersWorkOrderEnchantsFrame:SetWidth(PE_ENCHANTS_MIN_WIDTH)
+		end
 		RepositionEnchantsFrame(ProEnchantersWorkOrderEnchantsFrame)
 	end
 	PERestoreEnchantsFrame()
@@ -832,6 +877,9 @@ local function FullResetFrames()
 	ScrollChild.DisplayPopupWindow:Show()
 	ScrollChild.scrollBg:Show()
 	ProEnchantersWorkOrderFrame.ScrollFrame:Show()
+	if ProEnchantersWorkOrderFrame.woBar then
+		ProEnchantersWorkOrderFrame.woBar:Show()
+	end
 	--local currentWidth, currentHeight = ProEnchantersWorkOrderFrame:GetSize()
 	--local point, relativeTo, relativePoint, xOfs, yOfs = ProEnchantersWorkOrderFrame:GetPoint()
 	local x, y = GetCursorPosition()
@@ -846,10 +894,14 @@ end
 -- (the same idea as Pawn's page: the options themselves stay in the addon's own settings window).
 -- ============================================================================
 function PEOpenMainWindowFromSettings()
-	-- close the game menu and Blizzard's settings so the main window is not hidden behind them
-	if InterfaceOptionsFrameOkay_OnClick then InterfaceOptionsFrameOkay_OnClick() end
-	if GameMenuFrame and GameMenuFrame:IsShown() and HideUIPanel then HideUIPanel(GameMenuFrame) end
-	if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+	-- close the game menu and Blizzard's settings so the main window is not hidden behind them.
+	-- Not with WoW Forever's Gamepad UI: Blizzard windows closed by an addon can't be closed by the controller's
+	-- own code afterwards (it is blocked), so there the player closes them as usual.
+	if not PEGamepadUIOn() then
+		if InterfaceOptionsFrameOkay_OnClick then InterfaceOptionsFrameOkay_OnClick() end
+		if GameMenuFrame and GameMenuFrame:IsShown() and HideUIPanel then HideUIPanel(GameMenuFrame) end
+		if SettingsPanel and SettingsPanel:IsShown() and HideUIPanel then HideUIPanel(SettingsPanel) end
+	end
 	if not ProEnchantersWorkOrderFrame then
 		return
 	end
@@ -928,8 +980,11 @@ end
 
 -- New menu buttons
 local function getFullName(contextData)
-	local fullName = contextData.name .. (contextData.surname and (" " .. contextData.surname) or "")
-	return fullName
+	local surname = contextData.surname
+	if type(surname) ~= "string" or surname == "" or (issecretvalue and issecretvalue(surname)) then
+		return contextData.name
+	end
+	return contextData.name .. " " .. surname
 end
 
 local function createCusFocusButton(menuButton, contextData)
@@ -979,26 +1034,183 @@ end
         -- https://warcraft.wiki.gg/wiki/Patch_11.0.0/API_changes
         -- https://www.townlong-yak.com/framexml/latest/Blizzard_Menu/11_0_0_MenuImplementationGuide.lua
         -- Retail 10.0.2 https://wowpedia.fandom.com/wiki/Patch_10.0.2/API_changes#Tooltip_Changes
--- Add custom Pro Enchanters options to various menus
+-- WoW Forever's Gamepad UI (Options > Gameplay > Gamepad, "Enable Gamepad UI"): any entry an addon adds to the game's
+-- right-click menus with Menu.ModifyMenu breaks that menu for the controller. The menu opens but the controller can't
+-- move in it, and the game blocks its own gamepad code ("Interface action failed because of an AddOn",
+-- SetPreferredGamepadInteractTarget). It is the same for every addon, so with the Gamepad UI on the entries are not added.
+-- The game reloads the UI when the interface style changes, so checking once at load is enough.
+function PEGamepadUIOn()
+	if InputUtil and type(InputUtil.IsGamepadUIEnabled) == "function" then
+		local ok, on = pcall(InputUtil.IsGamepadUIEnabled)
+		if ok then
+			return on == true
+		end
+	end
+	local getCVar = (C_CVar and C_CVar.GetCVar) or GetCVar
+	local ok, style = pcall(getCVar, "InputDeviceInterfaceStyle")
+	return ok and tostring(style) == "1"
+end
+
+-- 15.2.6: Settings > General > Context Menu > "Context Menu Entries:", a checkbox for each entry, ticked when it
+-- is in the menu. The four the menu always had are on by default; the two more are off by default: whisper them
+-- your Auto Invite Msg (to invite them yourself after), or Question Triggers' "No enchant found" message (the
+-- standard cost one when you have a standard cost, as Question Triggers answers).
+-- 15.2.7: Prof Link Msg (on by default): sends them your Prof Link Msg, like the Prof Link button.
+-- 15.2.8: Rate Player (on by default): the Rate pop up for them (CustomerRatings.lua).
+PE_CONTEXT_MENU_ENTRIES = { "Invite", "WorkOrder", "Focus", "TempIgnore", "AutoInviteMsg", "NoEnchantMsg", "ProfLinkMsg",
+	"RatePlayer" }
+PE_CONTEXT_MENU_DEFAULTS = { Invite = true, WorkOrder = true, Focus = true, TempIgnore = true,
+	AutoInviteMsg = false, NoEnchantMsg = false, ProfLinkMsg = true, RatePlayer = true }
+PE_CONTEXT_MENU_PER_ROW = 6 -- the settings row wraps after this many
+
+-- ProEnchantersOptions.ContextMenuEntries, every entry filled in (a missing one gets its default)
+function PEContextMenuEntries()
+	if type(ProEnchantersOptions["ContextMenuEntries"]) ~= "table" then
+		ProEnchantersOptions["ContextMenuEntries"] = {}
+	end
+	local entries = ProEnchantersOptions["ContextMenuEntries"]
+	for id, on in pairs(PE_CONTEXT_MENU_DEFAULTS) do
+		if type(entries[id]) ~= "boolean" then
+			entries[id] = on
+		end
+	end
+	return entries
+end
+
+function PEContextMenuEntryOn(id)
+	return PEContextMenuEntries()[id] == true
+end
+
+-- What an extra entry would whisper, as set now (its variables, like CUSTOMER, are filled in when it is sent)
+function PEContextMenuMessage(id)
+	if id == "AutoInviteMsg" then
+		return ProEnchantersOptions["AutoInviteMsg"] or ""
+	elseif id == "NoEnchantMsg" and type(PEGetQuestionSettings) == "function" then
+		local q = PEGetQuestionSettings()
+		local which = (PEQuestionCostFor and PEQuestionCostFor(nil) ~= "") and "notFoundCost" or "notFound"
+		return q.Messages[which] or ""
+	elseif id == "ProfLinkMsg" and PEProfLinkTemplate then
+		return PEProfLinkTemplate()
+	end
+	return nil
+end
+
+-- The "No enchant found" whisper for a name, as lines (nil when that message is empty)
+function PEContextNoEnchantLines(name)
+	if type(PEGetQuestionSettings) ~= "function" then
+		return nil
+	end
+	local q = PEGetQuestionSettings()
+	local id = (PEQuestionCostFor and PEQuestionCostFor(nil) ~= "") and "notFoundCost" or "notFound"
+	local template = q.Messages[id] or ""
+	if strtrim(template) == "" then
+		return nil
+	end
+	return PEQuestionReplyLines(template, name, nil)
+end
+
+local function whisperFromMenu(name, lines)
+	if not name or type(lines) ~= "table" or #lines == 0 then
+		return
+	end
+	AddWhisperCount()
+	if GetWhisperCount() > 60 then
+		WarnWhisperCounter()
+	end
+	PESendChatLines(lines, "WHISPER", name)
+end
+
+-- Add custom Pro Enchanters options to various menus. Registered once; what it shows is read each time a menu
+-- opens, so turning the menu or an entry off or on works straight away.
 local function addProEnchantersMenu(menuName)
-	if ProEnchantersOptions["DisableContextMenu"] == true then
+	if not (Menu and Menu.ModifyMenu) then
 		return
 	end
 	Menu.ModifyMenu(menuName, function(_, menuButton, contextData)
+		if ProEnchantersOptions["DisableContextMenu"] == true then
+			return
+		end
+		-- A menu without a player's name (an NPC, a vehicle, a hidden name) gets no Pro Enchanters entries
+		local name = contextData and contextData.name
+		if type(name) ~= "string" or name == "" or (issecretvalue and issecretvalue(name)) then
+			return
+		end
+		local menuName = getFullName(contextData)
+		local notSelf = menuName and PEAddonInviteKey(menuName) ~= PEAddonInviteKey(PEGetUnitName("player") or "")
+		local entries = {}
+		-- Invite Customer: the addon's invite, so it counts as an addon invite for the welcome message
+		-- (the game's own Invite in this menu stays a manual invite)
+		if notSelf and PEContextMenuEntryOn("Invite") then
+			entries[#entries + 1] = function()
+				menuButton:CreateButton("Invite Customer", function()
+					InviteUnitPEAddon(menuName, "contextinvite")
+				end)
+			end
+		end
+		if PEContextMenuEntryOn("WorkOrder") then
+			entries[#entries + 1] = function() createWorkOrderButton(menuButton, contextData) end
+		end
+		if PEContextMenuEntryOn("Focus") then
+			entries[#entries + 1] = function() createCusFocusButton(menuButton, contextData) end
+		end
+		if PEContextMenuEntryOn("TempIgnore") then
+			entries[#entries + 1] = function()
+				if CheckIfTempIgnored(menuName) == true then
+					createTempUnIgnoreButton(menuButton, contextData)
+				else
+					createTempIgnoreButton(menuButton, contextData)
+				end
+			end
+		end
+		if notSelf and PEContextMenuEntryOn("AutoInviteMsg") then
+			entries[#entries + 1] = function()
+				menuButton:CreateButton("Auto Invite Msg", function()
+					local text = PEInviteMessageFor(menuName)
+					if text and text ~= "" then
+						whisperFromMenu(menuName, { text })
+					end
+				end)
+			end
+		end
+		if notSelf and PEContextMenuEntryOn("NoEnchantMsg") then
+			entries[#entries + 1] = function()
+				menuButton:CreateButton("No Enchant Found Msg", function()
+					whisperFromMenu(menuName, PEContextNoEnchantLines(menuName))
+				end)
+			end
+		end
+		if notSelf and PEContextMenuEntryOn("ProfLinkMsg") then
+			entries[#entries + 1] = function()
+				menuButton:CreateButton("Prof Link Msg", function()
+					PESendProfLink(menuName)
+				end)
+			end
+		end
+		if notSelf and PEContextMenuEntryOn("RatePlayer") and PEOpenRatePopup then
+			entries[#entries + 1] = function()
+				menuButton:CreateButton("Rate Player", function()
+					PEOpenRatePopup(menuName)
+				end)
+			end
+		end
+		if #entries == 0 then
+			return
+		end
 		menuButton:CreateDivider()
 		menuButton:CreateTitle("Pro Enchanters")
-		createWorkOrderButton(menuButton, contextData)
-		createCusFocusButton(menuButton, contextData)
-		if CheckIfTempIgnored(getFullName(contextData)) == true then
-			createTempUnIgnoreButton(menuButton, contextData)
-		else
-			createTempIgnoreButton(menuButton, contextData)
+		for _, add in ipairs(entries) do
+			add()
 		end
 	end)
 end
 
 -- Modify menus for different unit types
 local function addProEnchantersContextMenus()
+	-- once (registering again would add the entries twice); not with the Gamepad UI on, not while turned off
+	if PE_CONTEXT_MENUS_ADDED or ProEnchantersOptions["DisableContextMenu"] == true or PEGamepadUIOn() then
+		return
+	end
+	PE_CONTEXT_MENUS_ADDED = true
 	addProEnchantersMenu("MENU_UNIT_SELF")   -- Right-click on Self
 	addProEnchantersMenu("MENU_UNIT_PLAYER") -- Right-click on players
 	addProEnchantersMenu("MENU_UNIT_PARTY")  -- Right-click on party members
@@ -1423,7 +1635,8 @@ PESupporters = {
 	"Stanfordlouie",
 	"Sativa",
 	"Lyssaril",
-	"Mimlolz"
+	"Mimlolz",
+	"razvandeaconu"
 }
 
 -- Filtered Words Table
@@ -1451,7 +1664,7 @@ PEFilteredWordsOriginal = {
 	"needs",
 	"lfw",
 	"tips",
-	"all",
+	"[all]",
 	"free",
 	"lfm",
 	"lfg",
@@ -1462,9 +1675,13 @@ PEFilteredWordsOriginal = {
 	"work",
 	"sham",
 	"etc",
-	"pst",
-	"item"
+	"item",
+	"[learn]",
+	"[craft]"
 }
+
+-- The click help tooltip over the text of a work order (focus, Shift+click, Ctrl+click): off since 15.2.2
+PE_WORK_ORDER_BODY_TOOLTIP = false
 
 -- Trigger Words Table
 PETriggerWordsOriginal = {
@@ -1474,22 +1691,23 @@ PETriggerWordsOriginal = {
 
 -- Inv Words Table
 PEInvWordsOriginal = {
-	"inv"
+	"inv",
+	"invite"
 }
 
 -- Whisper Triggers Table
 PEWhisperTriggersOriginal = {
 	[1] = {
 		["!help"] =
-		"Hello! Try using !info or !addon for more infomation. You can also request the mats for an enchant by whispering me the enchant name with a ! infront, example: !enchant boots - stamina"
+		"Hello! Try using !info or !addon for more information. You can also request the mats for an enchant by whispering me the enchant name with a ! in front, example: !enchant boots - stamina"
 	},
 	[2] = {
 		["!info"] =
-		"As I am using the Pro Enchanter's add-on (!addon for more info) I am able to create large Enchant lists with required mats quickly to share with you. If you have any questions or requests feel free to ask :) check out !help for some other commands"
+		"As I am using the Pro Enchanters add-on (!addon for more info), I am able to create large enchant lists with required mats quickly to share with you. If you have any questions or requests, feel free to ask :) Check out !help for some other commands"
 	},
 	[3] = {
 		["!addon"] =
-		"I am using the Pro Enchanter's add-on on curseforge: https://www.curseforge.com/wow/addons/pro-enchanters :)"
+		"I am using the Pro Enchanters add-on on CurseForge: https://www.curseforge.com/wow/addons/pro-enchanters :)"
 	}
 }
 
@@ -1585,7 +1803,7 @@ local function createDropdown(opts)
 	local dropdown_name = '$parent_' .. opts['name'] .. '_dropdown'
 	local menu_items = opts['items'] or {}
 	local title_text = opts['title'] or ''
-	local dropdown_width = 0
+	local dropdown_width = opts['minWidth'] or 0 -- short items ("1", "30") still get a normal sized box
 	local default_val = opts['defaultVal'] or ''
 	local change_func = opts['changeFunc'] or function(dropdown_val) end
 
@@ -1645,6 +1863,143 @@ local function createDropdown(opts)
 	end)
 
 	return dropdown
+end
+
+-- 15.2.5: Settings > Trades & Enchants > Trade window: where and how the trade window's enchant buttons show.
+-- Rows for PELayoutSettingsWindow (a text with its checkbox to the right, or a text with a dropdown).
+local function PETradeWindowRelayout()
+	if PEApplyTradeWindowSide then
+		PEApplyTradeWindowSide()
+	end
+	if PETradeWindowLayout then
+		PETradeWindowLayout()
+	end
+	if PETradeBarLayout then
+		PETradeBarLayout()
+	end
+	local target = PEGetUnitName and PEGetUnitName("NPC")
+	if TradeFrame and TradeFrame:IsShown() and type(target) == "string" and target ~= "" then
+		ProEnchantersUpdateTradeWindowButtons(target) -- the convert buttons too
+	end
+end
+
+-- 15.2.6: Settings > General > Context Menu > "Context Menu Entries:": the names side by side with a checkbox
+-- under each, like the channels on the Invites tab. Ticked: in the menu.
+PE_CONTEXT_MENU_LABELS = { Invite = "Invite Customer", WorkOrder = "Create Work Order", Focus = "Focus Player",
+	TempIgnore = "Temp Ignore", AutoInviteMsg = "Auto Invite Msg", NoEnchantMsg = "No Enchant Found Msg",
+	ProfLinkMsg = "Prof Link Msg", RatePlayer = "Rate Player" }
+PE_CONTEXT_MENU_TIPS = {
+	AutoInviteMsg = "Whispers them your Auto Invite Msg (or what the auto invite would send them), without inviting. Invite them yourself after.",
+	NoEnchantMsg = "Whispers them Question Triggers' \"No enchant found\" message: the standard cost one when you have a standard cost, otherwise the no cost one.",
+	ProfLinkMsg = "Sends them your Prof Link Msg (Settings > Messages), like the Prof Link button: to your party or raid when they are in your group, otherwise as a whisper.",
+}
+function PECreateContextMenuSettings(parent)
+	local font = _G.ProEnchantersUIFont or GameFontHighlight
+	local header = parent:CreateFontString(nil, "OVERLAY")
+	header:SetFontObject(font)
+	header:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+	header:SetText("Context Menu Entries:")
+	local previous
+	header.boxes = {}
+	for index, id in ipairs(PE_CONTEXT_MENU_ENTRIES) do
+		local label = parent:CreateFontString(nil, "OVERLAY")
+		label:SetFontObject(font)
+		if previous and (index - 1) % PE_CONTEXT_MENU_PER_ROW ~= 0 then
+			label:SetPoint("LEFT", previous, "RIGHT", 15, 0)
+		elseif previous then
+			-- 15.2.7: a new row under the first label of the row above (its checkboxes take 27 px)
+			label:SetPoint("TOPLEFT", header.first, "BOTTOMLEFT", 0, -35)
+			header.first = label -- the settings layout puts the next row under the last row's first label
+		else
+			label:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
+			header.first = label
+		end
+		label:SetText(PE_CONTEXT_MENU_LABELS[id])
+		local cb = CreateFrame("CheckButton", nil, parent, "ChatConfigCheckButtonTemplate")
+		cb:SetPoint("TOP", label, "TOP", 0, -15)
+		cb:SetSize(24, 24)
+		cb:SetHitRectInsets(0, 0, 0, 0)
+		cb:SetChecked(PEContextMenuEntryOn(id))
+		cb:SetScript("OnClick", function(self)
+			PEContextMenuEntries()[id] = self:GetChecked() and true or false
+		end)
+		cb:SetScript("OnShow", function(self)
+			self:SetChecked(PEContextMenuEntryOn(id))
+		end)
+		if PE_CONTEXT_MENU_TIPS[id] then
+			-- with the message it would send, as set now
+			cb:SetScript("OnEnter", function(self)
+				if ProEnchantersOptions["EnableTooltips"] == true then
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:AddLine(PE_CONTEXT_MENU_TIPS[id], 1, 1, 1, true)
+					local message = PEContextMenuMessage(id) or ""
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddLine("Current message:")
+					if strtrim(message) == "" then
+						GameTooltip:AddLine("(empty: nothing is sent)", 0.6, 0.6, 0.6, true)
+					else
+						GameTooltip:AddLine(message, 1, 1, 1, true)
+					end
+					GameTooltip:Show()
+				end
+			end)
+			cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		end
+		header.boxes[id] = cb
+		previous = label
+	end
+	return header
+end
+
+function PECreateTradeWindowSettings(parent)
+	local rows = {}
+	local function check(option, text)
+		local header = parent:CreateFontString(nil, "OVERLAY")
+		header:SetFontObject(_G.ProEnchantersUIFont or GameFontHighlight)
+		header:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+		header:SetText(text)
+		local cb = CreateFrame("CheckButton", nil, parent, "ChatConfigCheckButtonTemplate")
+		cb:SetPoint("LEFT", header, "RIGHT", 10, 0)
+		cb:SetSize(24, 24)
+		cb:SetHitRectInsets(0, 0, 0, 0)
+		cb:SetChecked(ProEnchantersOptions[option] == true)
+		cb:SetScript("OnClick", function(self)
+			ProEnchantersOptions[option] = self:GetChecked() and true or false
+			PETradeWindowRelayout()
+		end)
+		header.checkbox = cb
+		return header
+	end
+	rows.left = check("TradeButtonsLeft", "Put the enchant buttons on the left side of the trade window")
+	rows.compact = check("TradeButtonsCompact", "Compact enchant buttons (two lines: \"2H - Lesser Spirit\" over its stats)")
+	rows.hideInactive = check("TradeHideInactive", "Hide inactive suggested enchant buttons unless searched for")
+	rows.limit = parent:CreateFontString(nil, "OVERLAY")
+	rows.limit:SetFontObject(_G.ProEnchantersUIFont or GameFontHighlight)
+	rows.limit:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+	rows.limit:SetText("Enchant buttons shown (when not searching):")
+	local choices = {}
+	for n = PE_TRADE_BUTTON_LIMIT_MIN or 3, PE_TRADE_BUTTON_LIMIT_MAX or 15 do
+		choices[#choices + 1] = tostring(n)
+	end
+	local dropdown = createDropdown({
+		['name'] = 'tradebuttonlimit',
+		['parent'] = parent,
+		['title'] = '',
+		['items'] = choices,
+		['defaultVal'] = tostring(PETradeButtonLimit and PETradeButtonLimit() or 8),
+		['minWidth'] = 50,
+		['changeFunc'] = function(dropdown_frame, dropdown_val)
+			ProEnchantersOptions["TradeButtonLimit"] = tonumber(dropdown_val)
+			PETradeWindowRelayout()
+		end
+	})
+	dropdown:SetPoint("LEFT", rows.limit, "RIGHT", 3, 0)
+	rows.limit.dropdown = dropdown
+	rows.convert = check("TradeHideConvert", "Disable convert buttons")
+	rows.advanced = check("TradeAdvanced", "Advanced trade window (Work Order view, Return Mats and Price buttons next to a shorter Announce button)")
+	-- 15.2.8 (PEUseAllMatsOff, Helper_Forever.lua)
+	rows.useAllMatsOff = check("UseAllMatsResetAfterTrade", "Turn off 'Use All Mats' after every trade")
+	return rows
 end
 
 local function createScrollableDropdown(opts)
@@ -1765,29 +2120,32 @@ local function tooltipFormat(enchValue)
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
 		if IsShiftKeyDown() and IsAltKeyDown() and IsControlKeyDown() then
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Shift+Ctrl+Alt|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Shift+Ctrl+Alt|r")
 			GameTooltip:AddLine("|cFFFFFF00Un-sync enchant, re-enable in settings|r")
 		elseif IsShiftKeyDown() and IsControlKeyDown() then -- force whisper link
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Shift+Ctrl|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Shift+Ctrl|r")
 			GameTooltip:AddLine("|cFFFFFF00Link mats to current focus (Forced Whisper)|r")
 		elseif IsShiftKeyDown() then -- Link to player via party or whisper
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Shift|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Shift|r")
 			GameTooltip:AddLine("|cFFFFFF00Link mats to current focus (Party/Raid/Whisper)|r")
+			GameTooltip:AddLine(" ");
+			GameTooltip:AddLine("|cFFFFFFFFRight-click+Shift|r")
+			GameTooltip:AddLine("|cFFFFFF00Link the enchant to current focus (Party/Raid/Whisper)|r")
 		elseif IsControlKeyDown() and IsAltKeyDown() then -- Remove from current trade target
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Ctrl+Alt|r")
-			GameTooltip:AddLine("|cFFFFFF00Remove from current trade targets work order|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Ctrl+Alt|r")
+			GameTooltip:AddLine("|cFFFFFF00Remove from current trade target's work order|r")
 		elseif IsControlKeyDown() then -- Remove from current customer
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Ctrl|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Ctrl|r")
 			GameTooltip:AddLine("|cFFFFFF00Remove from current focused work order|r")
 		elseif IsAltKeyDown() then -- Add to current trade target
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Alt|r")
-			GameTooltip:AddLine("|cFFFFFF00Quick add to current trade targets work order|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Alt|r")
+			GameTooltip:AddLine("|cFFFFFF00Quick add to current trade target's work order|r")
 		else
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click|r")
 			GameTooltip:AddLine("|cFFFFFF00Add to current focused work order|r")
 			GameTooltip:AddLine(" ");
-			GameTooltip:AddLine("|cFFFFFFFFRightclick|r")
-			GameTooltip:AddLine("|cFFFFFF00Add/remove to favorites|r")
+			GameTooltip:AddLine("|cFFFFFFFFRight-click|r")
+			GameTooltip:AddLine("|cFFFFFF00Add to/remove from favorites|r")
 		end
 		GameTooltip:AddLine(" ");
 		GameTooltip:AddLine("|cFFFFFFFFModifier Key Combos|r");
@@ -1835,13 +2193,13 @@ local function tooltipFormat(enchValue)
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
 		if IsShiftKeyDown() then -- Link to player via party or whisper
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Shift|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Shift|r")
 			GameTooltip:AddLine("|cFFFFFF00Msg all enchants requested within work order|r")
 		elseif IsControlKeyDown() then -- Remove from current customer
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick+Ctrl|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click+Ctrl|r")
 			GameTooltip:AddLine("|cFFFFFF00Remove all requested enchants from work order|r")
 		else
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click|r")
 			GameTooltip:AddLine("|cFFFFFF00Msg all required mats for requested enchants (Party/Raid/Whisper)|r")
 		end
 		GameTooltip:AddLine(" ");
@@ -1900,7 +2258,10 @@ local function tooltipFormat(enchValue)
 	if mouseFocus == "titleButton" then
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFMinimize/Maximize|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft-click+Shift|r")
+		GameTooltip:AddLine("|cFFFFFF00Advertise: post your advertisement to the next ticked channel (same as /peadvert cycle)|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft-click|r")
+		GameTooltip:AddLine("|cFFFFFF00Minimize/Maximize|r")
 		GameTooltip:Show()
 	end
 
@@ -1943,7 +2304,7 @@ local function tooltipFormat(enchValue)
 	if mouseFocus == "expenseCb" then
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFEnable the expense field\nAdded to customers work order on Trade Accepted.\nGeneral Format AMTgAMTsAMTc\nExamples: 3g50s10c or 3 gold 50 silver 10 copper or 3.5g or 3.5|r")
+		GameTooltip:AddLine("|cFFFFFFFFEnable the expense field\nAdded to the customer's work order on Trade Accepted.\nGeneral Format AMTgAMTsAMTc\nExamples: 3g50s10c or 3 gold 50 silver 10 copper or 3.5g or 3.5|r")
 		GameTooltip:AddLine(" ");
 		GameTooltip:AddLine("|cFFFFFFFFPure numbers like 10 are treated as 10g\nDoes NOT support 1kg as 1000 gold, will treat 1kg as 1g|r")
 		GameTooltip:AddLine("|cFFFFFFFFIf you make a mistake you can correct it in the main window with the expense button|r")
@@ -1955,13 +2316,13 @@ local function tooltipFormat(enchValue)
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
 		if IsShiftKeyDown() then
-			GameTooltip:AddLine("|cFFFFFFFFEnchant Leftclick+Shift|r")
-			GameTooltip:AddLine("|cFFFFFF00Msg required mats (Party/Raid/Whisper|r")
+			GameTooltip:AddLine("|cFFFFFFFFEnchant Left-click+Shift|r")
+			GameTooltip:AddLine("|cFFFFFF00Msg required mats (Party/Raid/Whisper)|r")
 		elseif IsControlKeyDown() then
-			GameTooltip:AddLine("|cFFFFFFFFEnchant Leftclick+Ctrl|r")
+			GameTooltip:AddLine("|cFFFFFFFFEnchant Left-click+Ctrl|r")
 			GameTooltip:AddLine("|cFFFFFF00Remove requested enchant|r")
 		else
-			GameTooltip:AddLine("|cFFFFFFFFLeftclick|r")
+			GameTooltip:AddLine("|cFFFFFFFFLeft-click|r")
 			GameTooltip:AddLine("|cFFFFFF00Set as focused work order|r")
 		end
 		GameTooltip:AddLine(" ");
@@ -1980,7 +2341,27 @@ local function tooltipFormat(enchValue)
 	if mouseFocus == "closeButton" then
 		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
 		GameTooltip:AddLine(" ");
-		GameTooltip:AddLine("|cFFFFFFFFMark end of work order and close|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft click: Mark end of work order and close|r")
+		GameTooltip:AddLine("|cFFFFFFFFLeft click+Ctrl: Temp ignore customer, mark end and close|r")
+		GameTooltip:Show()
+	end
+
+	-- an enchant button of a high value enchant: the gold line
+	if type(mouseFocus) == "string" and mouseFocus:find("^enchantButton") and PEHoverEnchantKey
+		and PEAddHighValueTooltipLine(PEHoverEnchantKey) then
+		GameTooltip:Show()
+	end
+	-- 15.2.7: what its mats cost, from Auctionator and/or TSM (Settings > Trades & Enchants > Enchant list)
+	if type(mouseFocus) == "string" and mouseFocus:find("^enchantButton") and PEHoverEnchantKey
+		and PEAddMatsCostTooltipLines and PEAddMatsCostTooltipLines(PEHoverEnchantKey) then
+		GameTooltip:Show()
+	end
+
+	if mouseFocus == "profLinkButton" then
+		GameTooltip:AddLine("|cFF800080ProEnchanters|r")
+		GameTooltip:AddLine(" ");
+		GameTooltip:AddLine("|cFFFFFFFFSend your profession link to current focus (Party/Raid/Whisper)|r")
+		GameTooltip:AddLine("|cFFFFFF00The message is Prof Link Msg in Settings > Messages|r")
 		GameTooltip:Show()
 	end
 end
@@ -1995,37 +2376,9 @@ local function updateTooltipWithModifier()
 end
 
 
+-- Scrolls the work order list to a customer's work order (see PEScrollToWorkOrder in Helper_Forever.lua)
 local function ScrollToActiveWorkOrder(customerName)
-	local scrollFrame = ProEnchantersWorkOrderScrollFrame
-
-	local cusName
-	if customerName ~= nil and customerName ~= "" then
-		cusName = string.lower(customerName)
-	else
-		cusName = string.lower(ProEnchantersCustomerNameEditBox:GetText())
-	end
-
-	local scrollPosition = 0
-	scrollFrame:SetVerticalScroll(scrollPosition)
-
-	for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-		local cusFrameCheck = string.lower(frameInfo.Frame.customerName)
-
-		if frameInfo.Completed == false then
-			if cusName == cusFrameCheck then
-				break
-				-- Found the active work order, break the loop
-			elseif frameInfo.Frame.minimized == false then
-				scrollPosition = scrollPosition + 162
-			elseif frameInfo.Frame.minimized == true then
-				scrollPosition = scrollPosition + 22
-			end
-		end
-	end
-
-	-- Never scroll past the end of the content (this is what showed the blank space)
-	local maxScroll = scrollFrame:GetVerticalScrollRange()
-	scrollFrame:SetVerticalScroll(math.min(scrollPosition, maxScroll))
+	PEScrollToWorkOrder(customerName)
 end
 
 -- Function to check if the frames are connected
@@ -2045,8 +2398,14 @@ function ProEnchantersCreateWorkOrderFrame()
 	WorkOrderFrame:SetFrameStrata("DIALOG")
 	WorkOrderFrame:SetSize(455, 630) -- Adjust height as needed
 	WorkOrderFrame:SetPoint("TOP", 0, -200)
-	WorkOrderFrame:SetResizable(true)
-	WorkOrderFrame:SetResizeBounds(455, 250, 455, 2000)
+	-- width and height (the corner at the bottom right); the work orders follow the width (PELayoutWorkOrders)
+	PESetResizeLimits(WorkOrderFrame, PE_MAIN_MIN_WIDTH, 250, PE_MAIN_MAX_WIDTH, 2000)
+	PEScaleWindow(WorkOrderFrame)
+	WorkOrderFrame:HookScript("OnSizeChanged", function(self, width, height)
+		if (height or self:GetHeight()) >= 240 and PELayoutWorkOrders then
+			PELayoutWorkOrders()
+		end
+	end)
 	WorkOrderFrame:SetMovable(true)
 	WorkOrderFrame:EnableMouse(true)
 	WorkOrderFrame:RegisterForDrag("LeftButton")
@@ -2144,6 +2503,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	autoInviteCb:SetScript("OnClick", function(self)
 		ProEnchantersCharOptions["AutoInvite"] = self:GetChecked()
 		AutoInvite = ProEnchantersCharOptions["AutoInvite"]
+		PERefreshBoPState()
 	end)
 	autoInviteCb:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -2172,6 +2532,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	WWCCb:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
 	WWCCb:SetScript("OnClick", function(self)
 		ProEnchantersCharOptions["WorkWhileClosed"] = self:GetChecked()
+		PERefreshBoPState()
 		if ProEnchantersSettingsFrame and ProEnchantersSettingsFrame.WorkWhileClosedCheckbox then
 			ProEnchantersSettingsFrame.WorkWhileClosedCheckbox:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
 		end
@@ -2384,11 +2745,17 @@ function ProEnchantersCreateWorkOrderFrame()
 	end)
 
 
+	-- The bar above the work orders (Min All, Min Done, Details, History, Size), see Helper_Forever.lua
+	PECreateWorkOrderBar(WorkOrderFrame, newcustomerBg, TopBarColorOpaque, peFontString, FontSize)
+	if wofSize < 240 then
+		WorkOrderFrame.woBar:Hide()
+	end
+
 	-- Scroll frame setup...
 	local WorkOrderScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersWorkOrderScrollFrame", WorkOrderFrame,
 		"UIPanelScrollFrameTemplate")
 	WorkOrderScrollFrame:SetSize(415, 545)
-	WorkOrderScrollFrame:SetPoint("TOPLEFT", newcustomerBg, "BOTTOMLEFT", 5, -1)
+	WorkOrderScrollFrame:SetPoint("TOPLEFT", WorkOrderFrame.woBar, "BOTTOMLEFT", 4, -1)
 	WorkOrderScrollFrame:SetPoint("BOTTOMRIGHT", WorkOrderFrame, "BOTTOMRIGHT", -23, 25)
 	WorkOrderFrame.ScrollFrame = WorkOrderScrollFrame
 	if wofSize < 240 then
@@ -2399,7 +2766,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	local scrollBg = WorkOrderFrame:CreateTexture(nil, "ARTWORK")
 	scrollBg:SetColorTexture(unpack(ButtonDisabled)) -- Set RGBA values for your preferred color and alpha
 	scrollBg:SetSize(18, 545)                     -- Adjust size as needed
-	scrollBg:SetPoint("TOPRIGHT", WorkOrderFrame, "TOPRIGHT", 0, -60)
+	scrollBg:SetPoint("TOPRIGHT", WorkOrderFrame, "TOPRIGHT", 0, -60 - PE_WO_BAR_HEIGHT)
 	scrollBg:SetPoint("BOTTOMRIGHT", WorkOrderFrame, "BOTTOMRIGHT", 0, 25)
 	if wofSize < 240 then
 		scrollBg:Hide()
@@ -2533,6 +2900,11 @@ function ProEnchantersCreateWorkOrderFrame()
 		ProEnchantersTriggersFrame:Hide()
 		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
 		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
+		if ProEnchantersQuestionTriggersFrame then ProEnchantersQuestionTriggersFrame:Hide() end
+		if ProEnchantersBreakdownFrame then ProEnchantersBreakdownFrame:Hide() end
+		if ProEnchantersOtherServicesFrame then ProEnchantersOtherServicesFrame:Hide() end
+		if ProEnchantersDataFrame and ProEnchantersDataFrame.peFromSettings then ProEnchantersDataFrame:Hide() end
+		if ProEnchantersBotCounterFrame and ProEnchantersBotCounterFrame.peFromSettings then ProEnchantersBotCounterFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -2694,6 +3066,11 @@ function ProEnchantersCreateWorkOrderFrame()
 		ProEnchantersTriggersFrame:Hide()
 		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
 		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
+		if ProEnchantersQuestionTriggersFrame then ProEnchantersQuestionTriggersFrame:Hide() end
+		if ProEnchantersBreakdownFrame then ProEnchantersBreakdownFrame:Hide() end
+		if ProEnchantersOtherServicesFrame then ProEnchantersOtherServicesFrame:Hide() end
+		if ProEnchantersDataFrame and ProEnchantersDataFrame.peFromSettings then ProEnchantersDataFrame:Hide() end
+		if ProEnchantersBotCounterFrame and ProEnchantersBotCounterFrame.peFromSettings then ProEnchantersBotCounterFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersGoldFrame:Hide()
@@ -2727,7 +3104,7 @@ function ProEnchantersCreateWorkOrderFrame()
 		local isMinimized = currentHeight < 240
 		CheckIfConnected()
 		local function maximizeFrame()
-			WorkOrderFrame:SetSize(455, normHeight)
+			WorkOrderFrame:SetSize(WorkOrderFrame:GetWidth(), normHeight)
 			bgTexture:Show()
 			ScrollChild:Show()
 			closeBg:Show()
@@ -2739,6 +3116,7 @@ function ProEnchantersCreateWorkOrderFrame()
 			DisplayPopupWindow:Show()
 			scrollBg:Show()
 			WorkOrderScrollFrame:Show()
+			WorkOrderFrame.woBar:Show()
 
 			if isConnected then
 				ProEnchantersWorkOrderEnchantsFrame:Show()
@@ -2747,7 +3125,7 @@ function ProEnchantersCreateWorkOrderFrame()
 
 		local function minimizeFrame()
 			_, normHeight = WorkOrderFrame:GetSize()
-			WorkOrderFrame:SetSize(455, 60)
+			WorkOrderFrame:SetSize(WorkOrderFrame:GetWidth(), 60)
 			bgTexture:Hide()
 			ScrollChild:Hide()
 			closeBg:Hide()
@@ -2759,6 +3137,7 @@ function ProEnchantersCreateWorkOrderFrame()
 			DisplayPopupWindow:Hide()
 			scrollBg:Hide()
 			WorkOrderScrollFrame:Hide()
+			WorkOrderFrame.woBar:Hide()
 
 			if isConnected then
 				ProEnchantersWorkOrderEnchantsFrame:Hide()
@@ -2784,6 +3163,7 @@ function ProEnchantersCreateWorkOrderFrame()
 	titleButton:SetHighlightFontObject("GameFontNormal")
 
 	WorkOrderFrame:SetScript("OnShow", function()
+		PERefreshBoPState() -- BoP mats: read the bags again now that you are working
 		-- The ">" button shows whenever the Enchants window was minimized with its "Enchants" button,
 		-- also after closing and re-opening the main window or a /reload
 		local showButton = ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.enchantsShowButton
@@ -2816,6 +3196,11 @@ function ProEnchantersCreateWorkOrderFrame()
 	end)
 
 	titleButton:SetScript("OnClick", function()
+		-- Shift+Click: advertise like the PE Advert macro (/peadvert cycle), for players without the macro on a bar
+		if IsShiftKeyDown() then
+			PEAdvertCycle()
+			return
+		end
 		toggleWorkOrderFrameMinimize()
 	end)
 
@@ -2836,13 +3221,13 @@ end
 function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	local WorkOrderEnchantsFrame = CreateFrame("Frame", "ProEnchantersWorkOrderEnchantsFrame",
 		ProEnchantersWorkOrderFrame, "BackdropTemplate")
-	WorkOrderEnchantsFrame:SetSize(230, 630) -- Adjust height as needed
+	WorkOrderEnchantsFrame:SetSize(PE_ENCHANTS_MIN_WIDTH, 630) -- Adjust height as needed
 	WorkOrderEnchantsFrame:SetFrameStrata("DIALOG")
 	WorkOrderEnchantsFrame:SetFrameLevel(1)
 	WorkOrderEnchantsFrame:SetPoint("TOPLEFT", ProEnchantersWorkOrderFrame, "TOPRIGHT", -1, 0)
 	WorkOrderEnchantsFrame:SetPoint("BOTTOMLEFT", ProEnchantersWorkOrderFrame, "BOTTOMLEFT", -1, 0)
-	WorkOrderEnchantsFrame:SetResizable(true)
-	WorkOrderEnchantsFrame:SetResizeBounds(230, 250, 230, 1000)
+	-- wider with the corner at the bottom right: more columns of enchant buttons (PEEnchantColumns)
+	PESetResizeLimits(WorkOrderEnchantsFrame, PE_ENCHANTS_MIN_WIDTH, 250, PE_ENCHANTS_MAX_WIDTH, 2000)
 	WorkOrderEnchantsFrame:SetMovable(true)
 	WorkOrderEnchantsFrame:EnableMouse(true)
 	WorkOrderEnchantsFrame:RegisterForDrag("LeftButton")
@@ -2861,25 +3246,27 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	-- Create a full background texture
 	local bgTexture = WorkOrderEnchantsFrame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(230, 570)
-	bgTexture:SetPoint("TOP", WorkOrderEnchantsFrame, "TOP", 0, -60)
-	bgTexture:SetPoint("BOTTOM", WorkOrderEnchantsFrame, "BOTTOM", 0, 25)
+	bgTexture:SetPoint("TOPLEFT", WorkOrderEnchantsFrame, "TOPLEFT", 0, -60)
+	bgTexture:SetPoint("BOTTOMRIGHT", WorkOrderEnchantsFrame, "BOTTOMRIGHT", 0, 25)
 
 	-- Create a title background
 	local titleBg = WorkOrderEnchantsFrame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(230, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", WorkOrderEnchantsFrame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", WorkOrderEnchantsFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", WorkOrderEnchantsFrame, "TOPRIGHT", 0, 0)
 
 	local filterBg = WorkOrderEnchantsFrame:CreateTexture(nil, "BACKGROUND")
 	filterBg:SetColorTexture(unpack(SecondaryBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	filterBg:SetSize(230, 35)                              -- Adjust size as needed
-	filterBg:SetPoint("TOP", WorkOrderEnchantsFrame, "TOP", 0, -25)
+	filterBg:SetHeight(35)
+	filterBg:SetPoint("TOPLEFT", WorkOrderEnchantsFrame, "TOPLEFT", 0, -25)
+	filterBg:SetPoint("TOPRIGHT", WorkOrderEnchantsFrame, "TOPRIGHT", 0, -25)
 
 	local filterBgBorder = WorkOrderEnchantsFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	filterBgBorder:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	filterBgBorder:SetSize(228, 1)                         -- Adjust size as needed
-	filterBgBorder:SetPoint("BOTTOM", filterBg, "BOTTOM", 0, 0)
+	filterBgBorder:SetHeight(1)
+	filterBgBorder:SetPoint("BOTTOMLEFT", filterBg, "BOTTOMLEFT", 1, 0)
+	filterBgBorder:SetPoint("BOTTOMRIGHT", filterBg, "BOTTOMRIGHT", -1, 0)
 
 	-- Create a header for the customer name input
 	local filterHeader = WorkOrderEnchantsFrame:CreateFontString(nil, "OVERLAY")
@@ -2942,9 +3329,8 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	-- Setup for the scroll frame
 	local WorkOrderEnchantsScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersWorkOrderEnchantsScrollFrame",
 		WorkOrderEnchantsFrame, "UIPanelScrollFrameTemplate")
-	WorkOrderEnchantsScrollFrame:SetSize(200, 570)
-	WorkOrderEnchantsScrollFrame:SetPoint("TOP", filterBg, "BOTTOM", -8, -1)
-	WorkOrderEnchantsScrollFrame:SetPoint("BOTTOM", WorkOrderEnchantsFrame, "BOTTOM", -8, 25)
+	WorkOrderEnchantsScrollFrame:SetPoint("TOPLEFT", filterBg, "BOTTOMLEFT", 7, -1)
+	WorkOrderEnchantsScrollFrame:SetPoint("BOTTOMRIGHT", WorkOrderEnchantsFrame, "BOTTOMRIGHT", -23, 25)
 
 	-- Create a scroll background
 	local scrollBg = WorkOrderEnchantsFrame:CreateTexture(nil, "ARTWORK")
@@ -3021,6 +3407,17 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	local ScrollChild = CreateFrame("Frame")
 	ScrollChild:SetSize(200, 565) -- Adjust height based on the number of elements
 	WorkOrderEnchantsScrollFrame:SetScrollChild(ScrollChild)
+	-- wider or narrower: the buttons go into as many columns as fit (favorites first, left to right, then down)
+	WorkOrderEnchantsFrame:HookScript("OnSizeChanged", function(self, width)
+		ScrollChild:SetWidth(math.max((width or self:GetWidth()) - 30, PE_ENCHANT_COLUMN))
+		local columns = PEEnchantColumns()
+		if columns ~= self.peColumns then
+			self.peColumns = columns
+			if FilterEnchantButtons then
+				FilterEnchantButtons()
+			end
+		end
+	end)
 
 	-- Using "for _, Enchants in ipairs(EnchantsName) do", create a clickable button that is 120x30, uses the key from enchants as the ID of the button and uses the value of the key as the text on the button. When this button is pressed, update the table CusEnchant in the current focus CusWorkOrder ENCHANTS frame by adding +1 to the value of the key. As an example, the start of the CusEnchant table should be ENCH1=0, update this to be ENCH1=1. When pressed again, add +1 again so that it is now ENCH1=2, and so forth as buttons are pressed.
 	local enchyOffset = 5 -- Initial vertical offset for the first button
@@ -3063,6 +3460,16 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		local filterText = filterEditBox:GetText():lower()
 		local enchyOffset = 5
 		local enchxOffset = 5
+		-- as many columns as the window is wide for: favorites first, left to right, then the next row
+		local columns = PEEnchantColumns()
+		local shown = 0
+		local function place()
+			local column = shown % columns
+			local row = math.floor(shown / columns)
+			enchxOffset = 5 + column * PE_ENCHANT_COLUMN
+			enchyOffset = 5 + row * 35
+			shown = shown + 1
+		end
 		local keys = keys
 		if sortby == "Stat View" then
 			keys = EnchantsSortedStat
@@ -3081,6 +3488,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					local filterCheck = string.lower(enchantName .. enchantStats3)
 					if filterText == "" or filterCheck:find(filterText, 1, true) then
 						-- Show and position the button
+						place()
 						enchantInfo.background:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", enchxOffset, -enchyOffset)
 						enchantInfo.background:Show()
 						enchantInfo.inficon:Show()
@@ -3088,7 +3496,6 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 						enchantInfo.button:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", enchxOffset, -enchyOffset)
 						enchantInfo.button:Show()
 						enchantInfo.favicon:Show()
-						enchyOffset = enchyOffset + 35
 					else
 						-- Hide the button
 						enchantInfo.button:Hide()
@@ -3112,6 +3519,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					local filterCheck = string.lower(enchantName .. enchantStats3)
 					if filterText == "" or filterCheck:find(filterText, 1, true) then
 						-- Show and position the button
+						place()
 						enchantInfo.background:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", enchxOffset, -enchyOffset)
 						enchantInfo.background:Show()
 						enchantInfo.inficon:Show()
@@ -3119,7 +3527,6 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 						enchantInfo.button:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", enchxOffset, -enchyOffset)
 						enchantInfo.button:Show()
 						enchantInfo.favicon:Hide()
-						enchyOffset = enchyOffset + 35
 					else
 						-- Hide the button
 						enchantInfo.button:Hide()
@@ -3132,8 +3539,21 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 			end
 		end
 
-		-- Adjust the height of ScrollChild based on the yOffset
-		ScrollChild:SetHeight(enchyOffset)
+		-- Enchants this character does not have (not synced, or taken off with Ctrl+Shift+Alt-click): every
+		-- piece hidden, the favorite star and the info icon too. They are textures on the list, not on the
+		-- button, so hiding the button left a favorite's star where that button last was (often the top).
+		for key, enchantInfo in pairs(enchantButtons) do
+			if ProEnchantersCharOptions.filters[key] ~= true then
+				enchantInfo.button:Hide()
+				enchantInfo.background:Hide()
+				enchantInfo.favicon:Hide()
+				enchantInfo.inficon:Hide()
+				enchantInfo.infbtn:Hide()
+			end
+		end
+
+		-- Adjust the height of ScrollChild based on the rows used
+		ScrollChild:SetSize(columns * PE_ENCHANT_COLUMN, 5 + math.ceil(shown / columns) * 35)
 	end
 
 	for _, key in ipairs(keys) do
@@ -3162,6 +3582,14 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		PEApplyEnchantSlotIcon(enchantInfoBtnBg, key)
 		enchantInfoBtnBg:SetSize(20, 20) -- Adjust the size as needed
 		enchantInfoBtnBg:SetPoint("BOTTOMLEFT", enchantButtonBg, "BOTTOMLEFT", 0, 0)
+		-- BoP mat enchants: how many casts the BoP mats in your bags are good for, on the slot icon
+		local enchantBoPCount = PEAddBoPCount(ScrollChild, key)
+		if enchantBoPCount then
+			enchantBoPCount:SetPoint("CENTER", enchantInfoBtnBg, "CENTER", 0, 0)
+			enchantBoPCount:SetShown(enchantInfoBtnBg:IsShown())
+			hooksecurefunc(enchantInfoBtnBg, "Show", function() enchantBoPCount:Show() end)
+			hooksecurefunc(enchantInfoBtnBg, "Hide", function() enchantBoPCount:Hide() end)
+		end
 		local enchantInfoBtn = CreateFrame("Button", key, ScrollChild)
 		enchantInfoBtn:SetSize(20, 30) -- Adjust the size as needed
 		enchantInfoBtn:SetPoint("LEFT", enchantButtonBg, "LEFT", 0, 0)
@@ -3177,6 +3605,9 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 				spell:ContinueOnSpellLoad(function()
 					GameTooltip:ClearLines()
 					PEAddSpellToTooltip(spellId)
+					if PEAddHighValueTooltipLine(key) then
+						GameTooltip:Show()
+					end
 				end)
 				--GameTooltip:AddLine("Test")
 				GameTooltip:Show()
@@ -3206,11 +3637,14 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		enchantFavIcon:SetTexture("Interface\\COMMON\\FavoritesIcon.blp")
 		enchantFavIcon:SetSize(24, 24) -- Adjust size as needed
 		enchantFavIcon:SetPoint("TOPRIGHT", enchantButtonBg, "TOPRIGHT", 6, 3)
-		if ProEnchantersOptions.favorites[ench] == true then
+		if ProEnchantersOptions.favorites[ench] == true and ProEnchantersCharOptions.filters[ench] == true then
 			enchantFavIcon:Show()
 		else
 			enchantFavIcon:Hide()
 		end
+
+		-- High value enchant: a gold coin in the bottom right corner
+		local enchantHighValueIcon = PEAddHighValueIcon(enchantButton, key)
 
 		
 
@@ -3242,6 +3676,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 			--print("Tooltip showing on Enter")
 			if ProEnchantersOptions["EnableTooltips"] == true then
 				mouseFocus = "enchantButton1"
+				PEHoverEnchantKey = key
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				tooltipFormat()
 			end
@@ -3252,6 +3687,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 			--print("Tooltip hiding on Leave")
 			if ProEnchantersOptions["EnableTooltips"] == true then
 				mouseFocus = ""
+				PEHoverEnchantKey = nil
 				GameTooltip:Hide()
 			end
 		end)
@@ -3267,16 +3703,21 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 			local reqEnchant = ench
 			local enchName, enchStats = GetEnchantName(reqEnchant)
 			filterEditBox.ClearFocus(filterEditBox)
-			if button == "RightButton" then
+			if button == "RightButton" and IsShiftKeyDown() and not IsControlKeyDown() and not IsAltKeyDown() then
+				PESendEnchantLink(reqEnchant, customerName) -- the enchant's clickable Enchanting link
+			elseif button == "RightButton" then
 				if ProEnchantersOptions.favorites[ench] == true then
 					ProEnchantersOptions.favorites[ench] = false
 					PEOnEnchantUnfavorited(ench)
 					enchantFavIcon:Hide()
 				else
 					ProEnchantersOptions.favorites[ench] = true
-					enchantFavIcon:Show()
+					if ProEnchantersCharOptions.filters[ench] == true then
+						enchantFavIcon:Show()
+					end
 				end
 				FilterEnchantButtons()
+				PEAdvertFavoritesChanged() -- "Update advertisement automatically" (Settings > Messages)
 			elseif button == "LeftButton" then
 				if IsShiftKeyDown() and IsAltKeyDown() and IsControlKeyDown() then
 					ProEnchantersCharOptions.filters[reqEnchant] = false
@@ -3285,8 +3726,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					FilterEnchantButtons()
 					UpdateCheckboxesBasedOnFilters()
 				elseif IsShiftKeyDown() and IsControlKeyDown() then -- force whisper link
-					local matsReq = ProEnchants_GetReagentList(reqEnchant)
-					local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+					local msgReq = PESoloLinkMessage(reqEnchant, customerName) -- Settings > Messages > Solo Ench Msg
 					local cusName = tostring(customerName)
 					if cusName and cusName ~= "" then
 						SendChatMessage(msgReq, "WHISPER", nil, cusName)
@@ -3295,9 +3735,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 						print("no whisper target for enchant link")
 					end
 				elseif IsShiftKeyDown() then -- Link to player via party or whisper
-					--local matsReq = ProEnchants_GetReagentListNoLink(reqEnchant)
-					local matsReq = ProEnchants_GetReagentList(reqEnchant)
-					local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+					local msgReq = PESoloLinkMessage(reqEnchant, customerName) -- Settings > Messages > Solo Ench Msg
 					local cusName = tostring(customerName)
 					if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
 						SendChatMessage(msgReq, "WHISPER", nil, cusName)
@@ -3342,7 +3780,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					RemoveRequestedEnchant(customerName, reqEnchant)
 					local currentCusFocus = ProEnchantersCustomerNameEditBox:GetText()
 					local currentTradeTarget = PEGetUnitName("NPC")
-					if currentCusFocus == currentTradeTarget then
+					if currentCusFocus and currentTradeTarget and string.lower(currentCusFocus) == string.lower(currentTradeTarget) then
 						local tItemName = GetTradeTargetItemInfo(7)
 
 						if tItemName then
@@ -3389,7 +3827,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 					AddRequestedEnchant(customerName, reqEnchant)
 					local currentCusFocus = ProEnchantersCustomerNameEditBox:GetText()
 					local currentTradeTarget = PEGetUnitName("NPC")
-					if currentCusFocus == currentTradeTarget then
+					if currentCusFocus and currentTradeTarget and string.lower(currentCusFocus) == string.lower(currentTradeTarget) then
 						local tItemName = GetTradeTargetItemInfo(7)
 
 						if tItemName then
@@ -3414,7 +3852,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 		enchyOffset = enchyOffset + 35 -- Adjust the offset increment as needed
 
 		-- Store the button and its background in the table
-		enchantButtons[key] = { button = enchantButton, background = enchantButtonBg, favicon = enchantFavIcon, inficon = enchantInfoBtnBg, infbtn = enchantInfoBtn }
+		enchantButtons[key] = { button = enchantButton, background = enchantButtonBg, favicon = enchantFavIcon, inficon = enchantInfoBtnBg, infbtn = enchantInfoBtn, bopcount = enchantBoPCount }
 		if ProEnchantersCharOptions.filters[key] == false then
 			enchantButton:Hide()
 			enchantButtonBg:Hide()
@@ -3595,6 +4033,38 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	titleButton:SetSize(60, 25)                          -- Adjust size as needed
 	titleButton:SetPoint("BOTTOM", titleBg, "BOTTOM", 1, 0) -- Adjust position as needed
 	titleButton:SetText("Enchants")
+
+	-- 15.2.7: Prof Link, at the left end of the title bar (PESendProfLink, Helper_Forever.lua). Crafting mode puts its
+	-- own title there, so the button is hidden while crafting mode is on.
+	-- (kept on the frame, not in a local: this function has many)
+	WorkOrderEnchantsFrame.profLinkButton = CreateFrame("Button", nil, WorkOrderEnchantsFrame)
+	WorkOrderEnchantsFrame.profLinkButton:SetPoint("LEFT", titleBg, "LEFT", 6, 0)
+	WorkOrderEnchantsFrame.profLinkButton:SetText("Prof Link")
+	WorkOrderEnchantsFrame.profLinkButton:GetFontString():SetFont(peFontString, FontSize, "")
+	WorkOrderEnchantsFrame.profLinkButton:SetNormalFontObject("GameFontHighlight")
+	WorkOrderEnchantsFrame.profLinkButton:SetHighlightFontObject("GameFontNormal")
+	WorkOrderEnchantsFrame.profLinkButton:SetSize((WorkOrderEnchantsFrame.profLinkButton:GetTextWidth() or 50) + 8, 25)
+	WorkOrderEnchantsFrame.profLinkButton:SetScript("OnEnter", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = "profLinkButton"
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			tooltipFormat()
+		end
+	end)
+	WorkOrderEnchantsFrame.profLinkButton:SetScript("OnLeave", function(self)
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			mouseFocus = ""
+			GameTooltip:Hide()
+		end
+	end)
+	WorkOrderEnchantsFrame.profLinkButton:SetScript("OnClick", function()
+		ProEnchantersCustomerNameEditBox:ClearFocus()
+		PESendProfLink()
+	end)
+	-- every switch into or out of crafting mode retitles the window
+	hooksecurefunc(titleButton, "SetText", function()
+		WorkOrderEnchantsFrame.profLinkButton:SetShown(not ProEnchantersOptions["CraftingMode"])
+	end)
 	local titleButtonText = titleButton:GetFontString()
 	titleButtonText:SetFont(peFontString, FontSize, "")
 	titleButton:SetNormalFontObject("GameFontHighlight")
@@ -3619,7 +4089,7 @@ function ProEnchantersCreateWorkOrderEnchantsFrame(ProEnchantersWorkOrderFrame)
 	-- Kept as a no-op in case anything else in the addon still calls it
 	function PEResetCraftMacros() end
 
-	local craftTooltip = "Enter amount, Click craftable name, Click craft button"
+	local craftTooltip = "Enter amount, click craftable name, click craft button"
 	local craftTooltip2 = ""
 	local UpdateCraftTooltip -- defined once craftNumBox exists
 
@@ -4098,11 +4568,13 @@ for _, profType in ipairs(PEProfessionsOrder) do -- this one
 				local num = tonumber(craftNumBox:GetText())
 
 				if button == "RightButton" then
-					if IsShiftKeyDown() then
+					if IsShiftKeyDown() and IsControlKeyDown() then -- one more
 						if num < amount then
 							craftNumBox:SetText(tostring(tonumber(num) + 1))
 							num = tonumber(craftNumBox:GetText())
 						end
+					elseif IsShiftKeyDown() and not IsAltKeyDown() then -- the recipe's clickable link, like the enchant buttons
+						PESendCraftLink(spellId, ProEnchantersCustomerNameEditBox:GetText())
 					elseif IsControlKeyDown() then
 						if num > 1 then
 							craftNumBox:SetText(tostring(tonumber(num) - 1))
@@ -4689,8 +5161,8 @@ local function ApplyLearnedEnchants(learnedSpellIds, quiet)
 	end
 end
 
--- Optional automatic sync (ProEnchantersCharOptions.AutoSyncRecipes, off by
--- default): on the mainline engine, after login and whenever a spell is learned,
+-- Automatic sync (ProEnchantersCharOptions.AutoSyncRecipes, on by default
+-- since 14.4.7, which also turned it on once for every character): on the mainline engine, after login and whenever a spell is learned,
 -- the enchant list follows the learned recipes without opening any window.
 -- It overwrites manual changes to the enchant list checkboxes, which is the
 -- point of turning it on.
@@ -4721,19 +5193,30 @@ function PELayoutSettingsWindow(ui)
 	local PE_SETTINGS_TEXT_WIDTH = 775 - PE_SETTINGS_COL - PE_SETTINGS_INDENT - 40
 
 	local frame, scrollFrame, scrollChild = ui.frame, ui.scrollFrame, ui.scrollChild
+	-- 15.2.2: "Enable experimental features" (Helper_Forever.lua), at the end of the General tab
+	if not ui.ExperimentalFeatures and PECreateExperimentalSetting then
+		ui.ExperimentalFeatures = PECreateExperimentalSetting(scrollChild, function()
+			if frame.PEUpdateSettingsTabs then
+				frame.PEUpdateSettingsTabs()
+			end
+		end)
+	end
 
 	-- Window: a little taller, with room for the tab bar under the title
 	frame:SetSize(PE_SETTINGS_WIDTH, PE_SETTINGS_HEIGHT)
+	-- everything below follows the window's size (the corner at the bottom right, see the end of this function)
 	ui.bgTexture:ClearAllPoints()
 	ui.bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
-	ui.bgTexture:SetSize(PE_SETTINGS_WIDTH, PE_SETTINGS_HEIGHT - 25)
+	ui.bgTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
 	scrollFrame:ClearAllPoints()
 	scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25 - PE_SETTINGS_TABBAR)
-	scrollFrame:SetSize(775, PE_SETTINGS_BODY)
+	scrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -25, 25)
 	ui.scrollBg:ClearAllPoints()
 	ui.scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -25 - PE_SETTINGS_TABBAR)
-	ui.scrollBg:SetSize(20, PE_SETTINGS_BODY)
+	ui.scrollBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 25)
+	ui.scrollBg:SetWidth(20)
 	scrollChild:SetSize(775, PE_SETTINGS_BODY)
+	local resized = { checks = {}, wraps = {}, lines = {}, pages = {} } -- what changes width with the window
 
 	-- Each tab: its rows, top to bottom.
 	--   heading: a new section title   check: text with its checkbox   input: text with its box or dropdown
@@ -4746,15 +5229,23 @@ function PELayoutSettingsWindow(ui)
 				{ check = ui.WorkWhileClosed },
 				{ check = ui.AlwaysNewestPopup },
 				{ check = ui.UseTargetForWorkOrder },
+				{ check = ui.TradeTargetToTop },
 				{ heading = "Windows and display" },
+				{ block = ui.scaleSetting, x = PE_SETTINGS_INDENT },
 				{ check = ui.EscClose },
 				{ check = ui.TooltipsEnable },
-				{ check = ui.DisableContextMenu },
 				{ check = ui.MinimapButtonEnable },
 				{ check = ui.ChatTabEnable },
 				{ heading = "Sounds" },
 				{ check = ui.EnableSounds },
 				{ block = ui.soundsButtonBg, x = PE_SETTINGS_INDENT },
+				{ heading = "Context Menu" },
+				{ check = ui.DisableContextMenu },
+				{ block = ui.ContextMenu, x = PE_SETTINGS_INDENT,
+					bottom = ui.ContextMenu and ui.ContextMenu.first, bottomX = PE_SETTINGS_INDENT, extra = 27 },
+				{ heading = "Experimental" },
+				{ check = ui.ExperimentalFeatures },
+				{ block = ui.ExperimentalFeatures and ui.ExperimentalFeatures.help, x = PE_SETTINGS_INDENT, wrap = true },
 			},
 		},
 		{
@@ -4776,6 +5267,9 @@ function PELayoutSettingsWindow(ui)
 				{ block = ui.filtersButtonBg, x = PE_SETTINGS_INDENT },
 				{ check = ui.DisableWhisperCommands },
 				{ check = ui.EnableRecentWhisperedFilter },
+				{ input = ui.RecentWhisperDelay, extra = 10 },
+				{ check = ui.EnableRecentInvitedFilter },
+				{ input = ui.RecentInviteDelay, extra = 10 },
 				{ check = ui.EnableWhisperSpamWarning },
 			},
 		},
@@ -4786,12 +5280,19 @@ function PELayoutSettingsWindow(ui)
 				{ block = ui.AutoMsgInstructions, x = 0, wrap = true },
 				-- the six messages and the tip emote keep their own spacing; the block ends at "Tip Emote"
 				{ block = ui.AutoInviteMsgEditBoxHeader, x = 0, bottom = ui.TipResponses, bottomX = 0, extra = 2 },
-				{ block = ui.advertMacroBg, x = 0 },
+				{ heading = "Advertisements" },
+				{ block = ui.advertSettings, x = 0 },
 				{ heading = "How messages are sent" },
 				{ check = ui.WhisperWelcomeMsg },
 				{ check = ui.NoWelcomeManualInvite },
 				{ check = ui.AlwaysWhisperThanksMsg },
+				{ check = ui.DebounceThankyous },
+				{ input = ui.DebounceSeconds },
 				{ check = ui.WhisperMats },
+				{ check = ui.PlainMats },
+				{ check = ui.PlainEnchants },
+				{ check = ui.PlainLowercase },
+				{ check = ui.PlainShortEnchants },
 				{ check = ui.OneItemPerLine },
 				{ check = ui.SimplifyTips },
 			},
@@ -4803,14 +5304,44 @@ function PELayoutSettingsWindow(ui)
 				{ heading = "Trade window" },
 				{ check = ui.DisableTradeStuff },
 				{ check = ui.AlwaysShowTradeBtns },
+				-- 15.2.5 (PECreateTradeWindowSettings)
+				{ check = ui.TradeOptions and ui.TradeOptions.left },
+				{ check = ui.TradeOptions and ui.TradeOptions.compact },
+				{ check = ui.TradeOptions and ui.TradeOptions.hideInactive },
+				{ input = ui.TradeOptions and ui.TradeOptions.limit, extra = 10 },
+				{ check = ui.TradeOptions and ui.TradeOptions.convert },
+				{ check = ui.TradeOptions and ui.TradeOptions.advanced },
+				{ check = ui.TradeOptions and ui.TradeOptions.useAllMatsOff }, -- 15.2.8
 				{ heading = "Enchant list" },
 				{ check = ui.AutoSyncRecipes },
+				-- 15.2.7 (PECreateMatsCostSettings, Helper_Forever.lua)
+				{ check = ui.MatsCost and ui.MatsCost.auctionator },
+				{ check = ui.MatsCost and ui.MatsCost.tsm },
+				{ block = ui.highValueButtonBg, x = PE_SETTINGS_INDENT },
 				-- the enchant checkboxes are laid out in two columns under this text
 				{ block = ui.enchantFilterHeader, x = 0, wrap = true, plainText = true },
 			},
 			button = ui.syncButton,
 		},
 	}
+
+	-- 15.2.8: Customer Ratings, at the end of the Invites tab (CustomerRatings.lua)
+	if ui.CustomerRatings then
+		local r = ui.CustomerRatings
+		for _, row in ipairs({ { heading = "Customer Ratings" }, { input = r.warn }, { check = r.warnText },
+			{ check = r.warnSound }, { check = r.autoIgnore }, { check = r.vip }, { check = r.vipText },
+			{ check = r.vipSound } }) do
+			table.insert(tabs[2].rows, row)
+		end
+	end
+
+	-- Other Services (OtherServices.lua, Experimental): its own tab
+	if PEOtherServicesSettingsTab then
+		local servicesTab = PEOtherServicesSettingsTab(scrollChild, PE_SETTINGS_INDENT)
+		if servicesTab then
+			table.insert(tabs, servicesTab)
+		end
+	end
 
 	-- Which tab each row belongs to
 	local rootTab = {}
@@ -4868,6 +5399,7 @@ function PELayoutSettingsWindow(ui)
 		page:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, 0)
 		page:SetSize(775, 1)
 		page:Hide()
+		table.insert(resized.pages, page)
 		tab.page = page
 		for _, element in ipairs(tab.elements or {}) do
 			element:SetParent(page)
@@ -4881,6 +5413,7 @@ function PELayoutSettingsWindow(ui)
 		line:SetColorTexture(unpack(ButtonStandardAndThumb))
 		line:SetSize(PE_SETTINGS_LINE_WIDTH, 1)
 		line:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+		table.insert(resized.lines, line)
 		return line
 	end
 
@@ -4922,6 +5455,7 @@ function PELayoutSettingsWindow(ui)
 			if row.check then
 				-- checkbox in front of the text, long text wraps instead of running off the window
 				root:SetWidth(PE_SETTINGS_TEXT_WIDTH)
+				table.insert(resized.checks, root)
 				root:SetJustifyH("LEFT")
 				root:SetWordWrap(true)
 				local checkbox = checkboxOf[root]
@@ -4935,6 +5469,7 @@ function PELayoutSettingsWindow(ui)
 			else
 				if row.wrap then
 					root:SetWidth(775 - PE_SETTINGS_COL - 40 - x)
+					table.insert(resized.wraps, { region = root, x = x })
 					root:SetJustifyH("LEFT")
 					root:SetWordWrap(true)
 				end
@@ -4962,7 +5497,8 @@ function PELayoutSettingsWindow(ui)
 	local tabBar = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
 	tabBar:SetColorTexture(unpack(TopBarColorOpaque))
 	tabBar:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -25)
-	tabBar:SetSize(PE_SETTINGS_WIDTH - 2, PE_SETTINGS_TABBAR)
+	tabBar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -25)
+	tabBar:SetHeight(PE_SETTINGS_TABBAR)
 
 	-- Contextual buttons in the bottom bar: Reset Msgs on Messages, Sync Recipes on Trades & Enchants
 	for _, button in ipairs({ ui.resetButton, ui.syncButton }) do
@@ -4987,11 +5523,20 @@ function PELayoutSettingsWindow(ui)
 			end
 		end
 		if lowest then
-			scrollChild:SetHeight(math.max(PE_SETTINGS_BODY, top - lowest + 20))
+			local body = frame:GetHeight() - 25 - PE_SETTINGS_TABBAR - 25
+			scrollChild:SetHeight(math.max(body, top - lowest + 20))
 		end
 	end
 
+	-- a tab can be hidden (tab.shown returns false): Other Services while experimental features are off
+	local function tabShown(tab)
+		return tab.shown == nil or tab.shown() == true
+	end
+
 	local function selectTab(selected)
+		if not tabShown(selected) then
+			selected = tabs[1]
+		end
 		for _, tab in ipairs(tabs) do
 			local isSelected = tab == selected
 			tab.page:SetShown(isSelected)
@@ -5011,8 +5556,6 @@ function PELayoutSettingsWindow(ui)
 
 	for index, tab in ipairs(tabs) do
 		local tabButton = CreateFrame("Button", nil, frame)
-		tabButton:SetSize(160, PE_SETTINGS_TABBAR - 4)
-		tabButton:SetPoint("BOTTOMLEFT", tabBar, "BOTTOMLEFT", 10 + (index - 1) * 164, 0)
 		local bg = tabButton:CreateTexture(nil, "BACKGROUND")
 		bg:SetAllPoints(tabButton)
 		tabButton.bg = bg
@@ -5027,15 +5570,84 @@ function PELayoutSettingsWindow(ui)
 		text:SetFont(peFontString, FontSize, "")
 		tabButton:SetNormalFontObject("GameFontDisable")
 		tabButton:SetHighlightFontObject("GameFontNormal")
-		tabButton:SetScript("OnClick", function() selectTab(tab) end)
+		tabButton:SetScript("OnClick", function()
+			if tabShown(tab) then
+				selectTab(tab)
+				return
+			end
+			-- 15.2.7: a tab that is shown but can't be used yet (Other Services while experimental features are off):
+			-- the General tab, scrolled to the bottom where "Enable experimental features" is, with a note there
+			selectTab(tabs[1])
+			C_Timer.After(0, function()
+				fitScroll(tabs[1])
+				scrollFrame:SetVerticalScroll(scrollFrame:GetVerticalScrollRange() or 0)
+				if tab.lockedNote and PEShowSettingsNote then
+					PEShowSettingsNote(frame, ui.ExperimentalFeatures, tab.lockedNote)
+				end
+			end)
+		end)
 		tab.tabButton = tabButton
 	end
 
+	-- the tab buttons of the tabs shown, side by side: 160 wide, narrower when more tabs have to fit
+	-- (15.2.7: a tab with a lockedNote is always there; while it can't be used, clicking it explains why)
+	local function layoutTabButtons()
+		local shown = {}
+		for _, tab in ipairs(tabs) do
+			if tabShown(tab) or tab.lockedNote then
+				shown[#shown + 1] = tab
+			end
+			tab.tabButton:Hide()
+		end
+		local tabWidth = math.min(160, math.floor((PE_SETTINGS_WIDTH - 20) / math.max(1, #shown)) - 4)
+		for index, tab in ipairs(shown) do
+			tab.tabButton:SetSize(tabWidth, PE_SETTINGS_TABBAR - 4)
+			tab.tabButton:ClearAllPoints()
+			tab.tabButton:SetPoint("BOTTOMLEFT", tabBar, "BOTTOMLEFT", 10 + (index - 1) * (tabWidth + 4), 0)
+			tab.tabButton:Show()
+		end
+	end
+	-- after a setting that shows or hides a tab
+	frame.PEUpdateSettingsTabs = function()
+		layoutTabButtons()
+		selectTab(frame.peSettingsTab or tabs[1])
+	end
+
+	layoutTabButtons()
 	selectTab(tabs[1])
 	-- each time the window opens: same tab as last time, scroll height measured again
 	frame:HookScript("OnShow", function(self)
+		layoutTabButtons()
 		selectTab(self.peSettingsTab or tabs[1])
 	end)
+
+	-- Wider or taller with the corner at the bottom right: the rows get the new width (long text wraps less)
+	-- and the page scrolls in the new height. Not narrower than 800: the tabs and the message boxes need it.
+	PEMakeResizable(frame, { key = "Settings", minW = PE_SETTINGS_WIDTH, minH = 300, maxW = 1400, maxH = 1200,
+		defaultW = PE_SETTINGS_WIDTH, defaultH = PE_SETTINGS_HEIGHT,
+		onResize = function(_, width)
+			local inner = width - 25
+			scrollChild:SetWidth(inner)
+			for _, page in ipairs(resized.pages) do
+				page:SetWidth(inner)
+			end
+			for _, region in ipairs(resized.checks) do
+				region:SetWidth(inner - PE_SETTINGS_COL - PE_SETTINGS_INDENT - 40)
+			end
+			for _, wrap in ipairs(resized.wraps) do
+				wrap.region:SetWidth(inner - PE_SETTINGS_COL - 40 - wrap.x)
+			end
+			for _, line in ipairs(resized.lines) do
+				line:SetWidth(inner - PE_SETTINGS_COL - 34)
+			end
+			if ui.closeBg then
+				ui.closeBg:SetWidth(width - 2)
+			end
+			if frame.peSettingsTab then
+				fitScroll(frame.peSettingsTab)
+				C_Timer.After(0, function() fitScroll(frame.peSettingsTab) end)
+			end
+		end })
 
 	-- Back from a sub page (Sounds, Triggers and Filters, Whisper !Commands): open where that page was
 	frame:HookScript("OnShow", function(self)
@@ -5050,6 +5662,41 @@ function PELayoutSettingsWindow(ui)
 	end)
 end
 
+-- Data Center, Bot Counter and What's New buttons in the settings window's bottom bar, after Close, Credits and Colors.
+-- The "Use /pehelp" reminder moves to the right of them so nothing overlaps.
+function PEAddSettingsBarButtons(OptionsFrame, afterButton, helpReminderHeader)
+	local buttons = {
+		{ text = "Data Center", width = 85, onClick = function()
+			-- a page of the settings window: "Pro Enchanters Settings  >  Data Center" (15.1.6)
+			if PEOpenDataCenterFromSettings then
+				PEOpenDataCenterFromSettings()
+			end
+		end },
+		-- 15.2.3: the players who called you a bot (BotCounter.lua)
+		{ text = "Bot Counter", width = 85, onClick = function()
+			if PEOpenBotCounterFromSettings then
+				PEOpenBotCounterFromSettings()
+			end
+		end },
+		{ text = "What's New", width = 80, onClick = function() if PEToggleWhatsNew then PEToggleWhatsNew() end end },
+	}
+	for _, info in ipairs(buttons) do
+		local button = CreateFrame("Button", nil, OptionsFrame)
+		button:SetSize(info.width, 25)
+		button:SetPoint("LEFT", afterButton, "RIGHT", 10, 0)
+		button:SetText(info.text)
+		button:GetFontString():SetFont(peFontString, FontSize, "")
+		button:SetNormalFontObject("GameFontHighlight")
+		button:SetHighlightFontObject("GameFontNormal")
+		button:SetScript("OnClick", info.onClick)
+		afterButton = button
+	end
+	if helpReminderHeader then
+		helpReminderHeader:ClearAllPoints()
+		helpReminderHeader:SetPoint("LEFT", afterButton, "RIGHT", 25, 0)
+	end
+end
+
 -- The Sounds, Triggers and Filters and Whisper !Commands windows open as pages of the settings window:
 -- in the same place, with "Pro Enchanters Settings > ..." as the title and "< Back to Settings" instead of Close.
 -- Their own Close buttons already went back to the settings window, so only the look changes.
@@ -5058,6 +5705,7 @@ PE_SETTINGS_SUBPAGE_NAMES = {
 	ProEnchantersTriggersFrame = "Triggers and Filters",
 	ProEnchantersWhisperTriggersFrame = "Whisper !Commands",
 	ProEnchantersIgnoredPlayersFrame = "Ignored Players",
+	ProEnchantersHighValueFrame = "High Value Enchants",
 	ProEnchantersColorsFrame = "Colors",
 }
 
@@ -5134,8 +5782,9 @@ function ProEnchantersCreateOptionsFrame()
 	-- Create a title background
 	local titleBg = OptionsFrame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(800, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", OptionsFrame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", OptionsFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", OptionsFrame, "TOPRIGHT", 0, 0)
 
 	-- Create a title for Options
 	local titleHeader3 = OptionsFrame:CreateFontString(nil, "OVERLAY")
@@ -5219,7 +5868,7 @@ function ProEnchantersCreateOptionsFrame()
 	local WorkWhileClosedHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	WorkWhileClosedHeader:SetFontObject(UIFontBasic)
 	WorkWhileClosedHeader:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 30, -10)
-	WorkWhileClosedHeader:SetText("Work while closed? (Auto invite, potential customer alerts, welcome msg's, etc)")
+	WorkWhileClosedHeader:SetText("Work while closed? (Auto invite, potential customer alerts, welcome msgs, etc)")
 
 	-- Work While Closed Checkbox
 	local WorkWhileClosedCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
@@ -5229,6 +5878,7 @@ function ProEnchantersCreateOptionsFrame()
 	WorkWhileClosedCb:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
 	WorkWhileClosedCb:SetScript("OnClick", function(self)
 		ProEnchantersCharOptions["WorkWhileClosed"] = self:GetChecked()
+		PERefreshBoPState()
 		WorkWhileClosed = ProEnchantersCharOptions["WorkWhileClosed"]
 		if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame.WWCCheckbox then
 			ProEnchantersWorkOrderFrame.WWCCheckbox:SetChecked(ProEnchantersCharOptions["WorkWhileClosed"])
@@ -5243,7 +5893,7 @@ function ProEnchantersCreateOptionsFrame()
 	local AlwaysShowTradeBtnsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AlwaysShowTradeBtnsHeader:SetFontObject(UIFontBasic)
 	AlwaysShowTradeBtnsHeader:SetPoint("TOPLEFT", WorkWhileClosedHeader, "BOTTOMLEFT", 0, -15)
-	AlwaysShowTradeBtnsHeader:SetText("Show trade buttons even when WWC and the main window is closed?")
+	AlwaysShowTradeBtnsHeader:SetText("Show trade buttons even when WWC and the main window are closed?")
 
 	-- Work While Closed Checkbox
 	local AlwaysShowTradeBtnsCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
@@ -5459,7 +6109,7 @@ function ProEnchantersCreateOptionsFrame()
 	local BypassMPSHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	BypassMPSHeader:SetFontObject(UIFontBasic)
 	BypassMPSHeader:SetPoint("TOPLEFT", maxPartySizeHeader, "TOPLEFT", 0, -30)
-	BypassMPSHeader:SetText("Whispered invite commands bypass the max party size setting? (Still maxes out at 40 max raid hard limit)")
+	BypassMPSHeader:SetText("Whispered invite commands bypass the max party size setting? (Still capped at the 40 player raid limit)")
 
 	-- Auto Invite Checkbox
 	local BypassMPSCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
@@ -5511,7 +6161,7 @@ function ProEnchantersCreateOptionsFrame()
 	local DelayInviteMsgHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	DelayInviteMsgHeader:SetFontObject(UIFontBasic)
 	DelayInviteMsgHeader:SetPoint("TOPLEFT", DelayInviteHeader, "TOPLEFT", 0, -30)
-	DelayInviteMsgHeader:SetText("Delay AFTER invite sent before a follow up message is sent?")
+	DelayInviteMsgHeader:SetText("Delay AFTER invite sent before a follow-up message is sent?")
 
 	local DelayInviteMsgEditBoxBg = ScrollChild:CreateTexture(nil, "OVERLAY")
 	DelayInviteMsgEditBoxBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
@@ -5574,14 +6224,9 @@ function ProEnchantersCreateOptionsFrame()
 	DisableContextMenuCb:SetHitRectInsets(0, 0, 0, 0)
 	DisableContextMenuCb:SetChecked(ProEnchantersOptions["DisableContextMenu"])
 	DisableContextMenuCb:SetScript("OnClick", function(self)
-		if ProEnchantersOptions["DisableContextMenu"] == true then 
-			print("Context menus loaded")
-			ProEnchantersOptions["DisableContextMenu"] = self:GetChecked()
-			addProEnchantersContextMenus()
-		else
-			print("Reload the UI to remove the context menu")
-			ProEnchantersOptions["DisableContextMenu"] = self:GetChecked()
-		end
+		-- 15.2.6: straight away both ways (the entries are read each time a menu opens)
+		ProEnchantersOptions["DisableContextMenu"] = self:GetChecked() and true or false
+		addProEnchantersContextMenus()
 	end)
 
 	-- Enable warnings for whisper spam header
@@ -5604,7 +6249,7 @@ function ProEnchantersCreateOptionsFrame()
 	local EnableRecentWhisperedFilterHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	EnableRecentWhisperedFilterHeader:SetFontObject(UIFontBasic)
 	EnableRecentWhisperedFilterHeader:SetPoint("TOPLEFT", EnableWhisperSpamWarningHeader, "TOPLEFT", 0, -30)
-	EnableRecentWhisperedFilterHeader:SetText("Enable 3 minute delay between whispering the same potential customer for invites? (This does not stop the invite, only the whisper)")
+	EnableRecentWhisperedFilterHeader:SetText("Enable a delay between whispering the same potential customer for invites? (This does not stop the invite, only the whisper)")
 
 	-- Enable warnings for whisper spam CB
 	local EnableRecentWhisperedFilterCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
@@ -5616,10 +6261,62 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["recentwhisperscheck"] = self:GetChecked()
 	end)
 
+	-- How long the whisper delay lasts
+	local RecentWhisperDelayHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	RecentWhisperDelayHeader:SetFontObject(UIFontBasic)
+	RecentWhisperDelayHeader:SetPoint("TOPLEFT", EnableRecentWhisperedFilterHeader, "TOPLEFT", 0, -30)
+	RecentWhisperDelayHeader:SetText("Whisper delay (minutes):")
+	local RecentWhisperDelayDD = createDropdown({
+		['name'] = 'whisperdelay',
+		['parent'] = ScrollChild,
+		['title'] = '',
+		['items'] = PEDelayChoiceTexts(),
+		['defaultVal'] = tostring(PEDelayMinutes("RecentWhispersMinutes")),
+		['minWidth'] = 65,
+		['changeFunc'] = function(dropdown_frame, dropdown_val)
+			PESetDelayMinutes("RecentWhispersMinutes", dropdown_val)
+		end
+	})
+	RecentWhisperDelayDD:SetPoint("LEFT", RecentWhisperDelayHeader, "RIGHT", 3, 0)
+
+	-- Enable recently invited filter header: with Auto Invite on, chat triggers do not invite the same player again
+	-- until the invite delay has passed or they joined your group (whispers, questions and pop ups still invite)
+	local EnableRecentInvitedFilterHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	EnableRecentInvitedFilterHeader:SetFontObject(UIFontBasic)
+	EnableRecentInvitedFilterHeader:SetPoint("TOPLEFT", RecentWhisperDelayHeader, "TOPLEFT", 0, -30)
+	EnableRecentInvitedFilterHeader:SetText("Enable a delay between inviting the same potential customer? (Auto Invite from chat triggers only. Ends when they join your group, whispered invites and questions still invite)")
+
+	local EnableRecentInvitedFilterCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	EnableRecentInvitedFilterCb:SetPoint("LEFT", EnableRecentInvitedFilterHeader, "RIGHT", 10, 0)
+	EnableRecentInvitedFilterCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	EnableRecentInvitedFilterCb:SetHitRectInsets(0, 0, 0, 0)
+	EnableRecentInvitedFilterCb:SetChecked(ProEnchantersOptions["InviteDelayCheck"] == true)
+	EnableRecentInvitedFilterCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["InviteDelayCheck"] = self:GetChecked() and true or false
+	end)
+
+	-- How long the invite delay lasts
+	local RecentInviteDelayHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	RecentInviteDelayHeader:SetFontObject(UIFontBasic)
+	RecentInviteDelayHeader:SetPoint("TOPLEFT", EnableRecentInvitedFilterHeader, "TOPLEFT", 0, -30)
+	RecentInviteDelayHeader:SetText("Invite delay (minutes):")
+	local RecentInviteDelayDD = createDropdown({
+		['name'] = 'invitedelay',
+		['parent'] = ScrollChild,
+		['title'] = '',
+		['items'] = PEDelayChoiceTexts(),
+		['defaultVal'] = tostring(PEDelayMinutes("RecentInvitesMinutes")),
+		['minWidth'] = 65,
+		['changeFunc'] = function(dropdown_frame, dropdown_val)
+			PESetDelayMinutes("RecentInvitesMinutes", dropdown_val)
+		end
+	})
+	RecentInviteDelayDD:SetPoint("LEFT", RecentInviteDelayHeader, "RIGHT", 3, 0)
+
 	-- Create a header for trim server name
 	local TrimServerNameHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	TrimServerNameHeader:SetFontObject(UIFontBasic)
-	TrimServerNameHeader:SetPoint("TOPLEFT", EnableRecentWhisperedFilterHeader, "TOPLEFT", 0, -30)
+	TrimServerNameHeader:SetPoint("TOPLEFT", RecentInviteDelayHeader, "TOPLEFT", 0, -30)
 	TrimServerNameHeader:SetText("Trim server name when sending invites? (If invites are failing try this)")
 
 	-- trim server name Checkbox
@@ -5648,11 +6345,14 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["UseTargetForWorkOrder"] = self:GetChecked()
 	end)
 
+	-- Move the trade partner's work order to the top (most recently traded first), see Helper_Forever.lua
+	local TradeTargetToTopHeader = PECreateTradeTargetToTopSetting(ScrollChild, UseTargetForWorkOrderHeader, UIFontBasic)
+
 	-- Create a header for Whisper forced for mats
 	local WhisperMatsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	WhisperMatsHeader:SetFontObject(UIFontBasic)
 	WhisperMatsHeader:SetPoint("TOPLEFT", UseTargetForWorkOrderHeader, "TOPLEFT", 0, -30)
-	WhisperMatsHeader:SetText("Always whisper the players mats and requested enchants instead of party chat?")
+	WhisperMatsHeader:SetText("Always whisper the player's mats and requested enchants instead of party chat?")
 
 	local WhisperMatsCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
 	WhisperMatsCb:SetPoint("LEFT", WhisperMatsHeader, "RIGHT", 10, 0)
@@ -5663,10 +6363,59 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["WhisperMats"] = self:GetChecked()
 	end)
 
+	-- Plain text instead of links (15.1.7): materials, enchants, and lowercase for both (see PEPlainChatLinks)
+	local function plainSetting(anchor, text, key, tipLines)
+		local header = ScrollChild:CreateFontString(nil, "OVERLAY")
+		header:SetFontObject(UIFontBasic)
+		header:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -30)
+		header:SetText(text)
+		local cb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+		cb:SetPoint("LEFT", header, "RIGHT", 10, 0)
+		cb:SetSize(24, 24)
+		cb:SetHitRectInsets(0, 0, 0, 0)
+		cb:SetChecked(ProEnchantersOptions[key] == true)
+		cb:SetScript("OnClick", function(self)
+			ProEnchantersOptions[key] = self:GetChecked() and true or false
+		end)
+		cb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			for i, line in ipairs(tipLines) do
+				if i == 1 then
+					GameTooltip:AddLine(line)
+				else
+					GameTooltip:AddLine(line, 1, 1, 1, true)
+				end
+			end
+			GameTooltip:Show()
+		end)
+		cb:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+		header.checkbox = cb
+		return header, cb
+	end
+	local PlainMatsHeader = plainSetting(WhisperMatsHeader, "Send materials as plain text rather than item links", "PlainMats", {
+		"Plain text materials",
+		"Every message the addon sends names materials without item links: [Greater Eternal Essence] becomes Greater Eternal Essence. A link takes about 40 hidden characters of the 255 in a chat line, so more fits on one line.",
+	})
+	local PlainEnchantsHeader = plainSetting(PlainMatsHeader, "Send enchant links as plain text rather than item links", "PlainEnchants", {
+		"Plain text enchants",
+		"Every message the addon sends names enchants without links: [Enchant Weapon - Crusader] becomes Enchant Weapon - Crusader.",
+	})
+	local PlainLowercaseHeader = plainSetting(PlainEnchantsHeader, "Send plain text materials and enchants as lowercase instead of capitalizing the first letter of each word", "PlainLowercase", {
+		"Lowercase plain text",
+		"With the plain text settings above on: enchant weapon - crusader, 1x greater eternal essence.",
+	})
+	-- 15.2.3 (kept on ScrollChild: this function is close to Lua's limit of 200 locals)
+	ScrollChild.PlainShortHeader = plainSetting(PlainLowercaseHeader, "Send the plain text enchant names in their short form (removes the first part of the enchant spell name: enchant weapon - crusader --> crusader)", "PlainShortEnchants", {
+		"Short enchant names",
+		"With \"Send enchant links as plain text\" on: \"I can do Enchant 2H Weapon - Mighty Healing Power\" becomes \"I can do Mighty Healing Power\".",
+	})
+
 	-- Create a header for listing each mat/enchant on its own chat line
 	local OneItemPerLineHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	OneItemPerLineHeader:SetFontObject(UIFontBasic)
-	OneItemPerLineHeader:SetPoint("TOPLEFT", WhisperMatsHeader, "TOPLEFT", 0, -30)
+	OneItemPerLineHeader:SetPoint("TOPLEFT", ScrollChild.PlainShortHeader, "TOPLEFT", 0, -30)
 	OneItemPerLineHeader:SetText("List each mat / enchant on its own chat line when announcing lists?")
 
 	local OneItemPerLineCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
@@ -5690,7 +6439,22 @@ function ProEnchantersCreateOptionsFrame()
 	EscCloseCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
 	EscCloseCb:SetHitRectInsets(0, 0, 0, 0)
 	EscCloseCb:SetChecked(ProEnchantersOptions["CloseOnEscape"])
+	-- WoW Forever's Gamepad UI closes the windows on Blizzard's Escape list itself and makes protected calls right
+	-- after, which an addon's entry on that list can get blocked. So with the Gamepad UI the main window is never on
+	-- the list: the option is greyed out (its saved value is kept for keyboard and mouse) and the Close button is used.
+	if PEGamepadUIOn() then
+		EscCloseCb:Disable()
+		EscCloseHeader:SetTextColor(0.5, 0.5, 0.5)
+		local EscCloseNote = ScrollChild:CreateFontString(nil, "OVERLAY")
+		EscCloseNote:SetFontObject(UIFontBasic)
+		EscCloseNote:SetPoint("LEFT", EscCloseCb, "RIGHT", 6, 0)
+		EscCloseNote:SetTextColor(0.6, 0.6, 0.6)
+		EscCloseNote:SetText("Off with the Gamepad UI, use the Close button")
+	end
 	EscCloseCb:SetScript("OnClick", function(self)
+		if PEGamepadUIOn() then
+			return
+		end
 		ProEnchantersOptions["CloseOnEscape"] = self:GetChecked()
 		-- Add or Remove from the UISpecialFrames table
 		if ProEnchantersOptions["CloseOnEscape"] == true then
@@ -5721,6 +6485,24 @@ function ProEnchantersCreateOptionsFrame()
 		if self:GetChecked() and CanSyncFromSpellbook() then
 			ApplyLearnedEnchants(GetLearnedSpellIdsFromSpellbook())
 		end
+	end)
+
+	-- Tag high value enchants button (Trades & Enchants > Enchant list)
+	local highValueButtonBg = ScrollChild:CreateTexture(nil, "BACKGROUND")
+	highValueButtonBg:SetColorTexture(unpack(MainButtonColorOpaque))
+	highValueButtonBg:SetSize(170, 25)
+	highValueButtonBg:SetPoint("TOPLEFT", AutoSyncRecipesCb, "TOPRIGHT", 10, 2)
+
+	local highValueButton = CreateFrame("Button", nil, ScrollChild)
+	highValueButton:SetSize(170, 25)
+	highValueButton:SetPoint("CENTER", highValueButtonBg, "CENTER", 0, 0)
+	highValueButton:SetText("Tag high value enchants")
+	local highValueButtonText = highValueButton:GetFontString()
+	highValueButtonText:SetFont(peFontString, FontSize, "")
+	highValueButton:SetNormalFontObject("GameFontHighlight")
+	highValueButton:SetHighlightFontObject("GameFontNormal")
+	highValueButton:SetScript("OnClick", function()
+		PEOpenSettingsSubPage(ProEnchantersHighValueFrame)
 	end)
 
 	-- Create a header for Minimap toggle
@@ -5900,7 +6682,7 @@ function ProEnchantersCreateOptionsFrame()
 	local DisableTradeStuffHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	DisableTradeStuffHeader:SetFontObject(UIFontBasic)
 	DisableTradeStuffHeader:SetPoint("TOPLEFT", PopUpWhispersOnlyHeader, "TOPLEFT", 0, -30)
-	DisableTradeStuffHeader:SetText("Fully Disable the trade window PE buttons and lower display? (Overrules the show trade buttons when wwc is off and main window is closed)")
+	DisableTradeStuffHeader:SetText("Fully Disable the trade window PE buttons and lower display? (Overrules the show trade buttons setting when WWC is off and the main window is closed)")
 
 	local PopUpWhispersOnlyCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
 	PopUpWhispersOnlyCb:SetPoint("LEFT", DisableTradeStuffHeader, "RIGHT", 10, 0)
@@ -5943,11 +6725,61 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersOptions["AlwaysWhisperThanks"] = self:GetChecked()
 	end)
 
+	-- Debounced thank you messages (off by default: a missing value counts as off)
+	local DebounceThankyousHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	DebounceThankyousHeader:SetFontObject(UIFontBasic)
+	DebounceThankyousHeader:SetPoint("TOPLEFT", AlwaysWhisperThanksMsgHeader, "TOPLEFT", 0, -30)
+	DebounceThankyousHeader:SetText("Debounce thank you messages to cut down on Thank You spam (Sets Thank You message on a timer that resets on trades)")
+
+	local DebounceThankyousCb = CreateFrame("CheckButton", nil, ScrollChild, "ChatConfigCheckButtonTemplate")
+	DebounceThankyousCb:SetPoint("LEFT", DebounceThankyousHeader, "RIGHT", 10, 0)
+	DebounceThankyousCb:SetSize(24, 24) -- Set the size of the checkbox to 24x24 pixels
+	DebounceThankyousCb:SetHitRectInsets(0, 0, 0, 0)
+	DebounceThankyousCb:SetChecked(ProEnchantersOptions["DebounceThankyous"] == true)
+	DebounceThankyousCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["DebounceThankyous"] = self:GetChecked() and true or false
+	end)
+
+	-- How long the thank you waits for more trades (7 seconds unless changed, 1 to 300)
+	local DebounceSecondsHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	DebounceSecondsHeader:SetFontObject(UIFontBasic)
+	DebounceSecondsHeader:SetPoint("TOPLEFT", DebounceThankyousHeader, "TOPLEFT", 0, -30)
+	DebounceSecondsHeader:SetText("Debounce Timer (seconds):")
+
+	local DebounceSecondsEditBoxBg = ScrollChild:CreateTexture(nil, "OVERLAY")
+	DebounceSecondsEditBoxBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	DebounceSecondsEditBoxBg:SetSize(45, 25)
+	DebounceSecondsEditBoxBg:SetPoint("LEFT", DebounceSecondsHeader, "RIGHT", 10, 0)
+
+	local DebounceSecondsEditBox = CreateFrame("EditBox", nil, ScrollChild)
+	DebounceSecondsEditBox:SetSize(41, 20)
+	DebounceSecondsEditBox:SetPoint("LEFT", DebounceSecondsHeader, "RIGHT", 14, 0)
+	DebounceSecondsEditBox:SetAutoFocus(false)
+	DebounceSecondsEditBox:SetNumeric(true)
+	DebounceSecondsEditBox:SetMaxLetters(3)
+	DebounceSecondsEditBox:SetMultiLine(false)
+	DebounceSecondsEditBox:EnableMouse(true)
+	DebounceSecondsEditBox:EnableKeyboard(true)
+	DebounceSecondsEditBox:SetFontObject("GameFontHighlight")
+	DebounceSecondsEditBox:SetFont(peFontString, FontSize, "")
+	DebounceSecondsEditBox:SetText(tostring(PEThanksDebounceSeconds()))
+	local function applyDebounceSeconds(self)
+		local value = tonumber(self:GetText())
+		if value then
+			ProEnchantersOptions["DebounceSeconds"] = value
+		end
+		ProEnchantersOptions["DebounceSeconds"] = PEThanksDebounceSeconds() -- kept between 1 and 300
+		self:SetText(tostring(ProEnchantersOptions["DebounceSeconds"]))
+	end
+	DebounceSecondsEditBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	DebounceSecondsEditBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	DebounceSecondsEditBox:SetScript("OnEditFocusLost", applyDebounceSeconds)
+
 	-- Instructions for MSG Variables
 	local AutoMsgInstructions = ScrollChild:CreateFontString(nil, "OVERLAY")
 	AutoMsgInstructions:SetFontObject(UIFontBasic)
 	AutoMsgInstructions:SetPoint("TOPLEFT", AlwaysWhisperThanksMsgHeader, "TOPLEFT", 0, -20)
-	AutoMsgInstructions:SetText(GREY .. "Auto messages below you can add the following: CUSTOMER replaces with the targets name, MAPPIN replaces with a waypoint to your location\nPROFLINK or PROFLINKALT replaces with your profession links (Enchanting and Other), LOCATION replaces with your Area, these also work with /peadvert" .. ColorClose)
+	AutoMsgInstructions:SetText(GREY .. "In the auto messages below you can use: CUSTOMER for the target's name, MAPPIN for a waypoint to your location\nPROFLINK or PROFLINKALT for your profession links (Enchanting and Other), LOCATION for your area. These also work with /peadvert" .. ColorClose)
 
 	-- Create a header for AutoInv Msg
 	local AutoInviteMsgEditBoxHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
@@ -6083,16 +6915,81 @@ function ProEnchantersCreateOptionsFrame()
 		TipMsgEditBox:ClearFocus()
 	end)
 
+	-- 15.2.3: Solo Ench Msg, the line Shift+Click on an enchant sends (PESoloLinkMessage, Helper_Forever.lua)
+	-- (kept on ScrollChild: this function is close to Lua's limit of 200 locals)
+	ScrollChild.SoloLinkHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	ScrollChild.SoloLinkHeader:SetFontObject(UIFontBasic)
+	ScrollChild.SoloLinkHeader:SetPoint("TOPLEFT", TipMsgEditBoxHeader, "TOPLEFT", 0, -30)
+	ScrollChild.SoloLinkHeader:SetText("Solo Ench Msg:")
+	ScrollChild.SoloLinkEditBox = CreateFrame("EditBox", "ProEnchantersSoloLinkMsgEditBox", ScrollChild, "InputBoxTemplate")
+	ScrollChild.SoloLinkEditBox:SetSize(600, 20)
+	ScrollChild.SoloLinkEditBox:SetPoint("TOP", TipMsgEditBox, "TOP", 0, -30)
+	ScrollChild.SoloLinkEditBox:SetAutoFocus(false)
+	ScrollChild.SoloLinkEditBox:SetFontObject("GameFontHighlight")
+	ScrollChild.SoloLinkEditBox:SetText(PESoloLinkTemplate())
+	ScrollChild.SoloLinkEditBox:SetScript("OnTextChanged", function(self)
+		ProEnchantersOptions["SoloLinkMsg"] = self:GetText()
+	end)
+	ScrollChild.SoloLinkEditBox:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+	end)
+	ScrollChild.SoloLinkEditBox:SetScript("OnEditFocusLost", function(self)
+		if strtrim(self:GetText() or "") == "" then
+			self:SetText(PE_SOLO_LINK_DEFAULT) -- empty: back to the default
+		end
+	end)
+	local function soloLinkTooltip(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Solo Ench Msg (solo linked enchants)")
+		GameTooltip:AddLine("Sent when you Shift+Click an enchant (main window or work order) to link it with its mats.", 1, 1, 1, true)
+		GameTooltip:AddLine("ENCHPLAIN: the enchant's name as text (Enchant 2H Weapon - Spellblasting)\nENCHSTATS: its stats ((+65 Spell Power))\nENCHANT: the enchant as a link\nMATS: the mats it needs\nCUSTOMER, PROFLINK, LOCATION and MAPPIN work too.", 1, 1, 1, true)
+		GameTooltip:AddLine("The plain text options below work on this line too.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end
+	ScrollChild.SoloLinkEditBox:SetScript("OnEnter", soloLinkTooltip)
+	ScrollChild.SoloLinkEditBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	-- 15.2.7: Prof Link Msg, what the main window's Prof Link button sends (PESendProfLink, Helper_Forever.lua)
+	ScrollChild.ProfLinkHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
+	ScrollChild.ProfLinkHeader:SetFontObject(UIFontBasic)
+	ScrollChild.ProfLinkHeader:SetPoint("TOPLEFT", ScrollChild.SoloLinkHeader, "TOPLEFT", 0, -30)
+	ScrollChild.ProfLinkHeader:SetText("Prof Link Msg:")
+	ScrollChild.ProfLinkEditBox = CreateFrame("EditBox", "ProEnchantersProfLinkMsgEditBox", ScrollChild, "InputBoxTemplate")
+	ScrollChild.ProfLinkEditBox:SetSize(600, 20)
+	ScrollChild.ProfLinkEditBox:SetPoint("TOP", ScrollChild.SoloLinkEditBox, "TOP", 0, -30)
+	ScrollChild.ProfLinkEditBox:SetAutoFocus(false)
+	ScrollChild.ProfLinkEditBox:SetFontObject("GameFontHighlight")
+	ScrollChild.ProfLinkEditBox:SetText(PEProfLinkTemplate())
+	ScrollChild.ProfLinkEditBox:SetScript("OnTextChanged", function(self)
+		ProEnchantersOptions["ProfLinkMsg"] = self:GetText()
+	end)
+	ScrollChild.ProfLinkEditBox:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+	end)
+	ScrollChild.ProfLinkEditBox:SetScript("OnEditFocusLost", function(self)
+		if strtrim(self:GetText() or "") == "" then
+			self:SetText(PE_PROF_LINK_DEFAULT) -- empty: back to the default
+		end
+	end)
+	ScrollChild.ProfLinkEditBox:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Prof Link Msg")
+		GameTooltip:AddLine("Sent by the Prof Link button at the top left of the Enchants window, the way Shift+Click on an enchant sends a line: to your party or raid when the focused customer is in your group, otherwise as a whisper to them.", 1, 1, 1, true)
+		GameTooltip:AddLine("PROFLINK: your Enchanting link (open your Enchanting window once first)\nCUSTOMER, PROFLINKALT, LOCATION and MAPPIN work too.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	ScrollChild.ProfLinkEditBox:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
 	-- Create a header for Tip Msg
 	local TipResponsesHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	TipResponsesHeader:SetFontObject(UIFontBasic)
-	TipResponsesHeader:SetPoint("TOPLEFT", TipMsgEditBoxHeader, "TOPLEFT", 0, -30)
+	TipResponsesHeader:SetPoint("TOPLEFT", ScrollChild.ProfLinkHeader, "TOPLEFT", 0, -30)
 	TipResponsesHeader:SetText("Tip Emote:\n(Blank to Disable)")
 
 	-- Create an EditBox for Tip Msg
 	local TipResponseEditBox = CreateFrame("EditBox", "ProEnchantersTipResponseEditBox", ScrollChild, "InputBoxTemplate")
 	TipResponseEditBox:SetSize(120, 20)
-	TipResponseEditBox:SetPoint("TOPLEFT", TipMsgEditBox, "TOPLEFT", 0, -30)
+	TipResponseEditBox:SetPoint("TOPLEFT", ScrollChild.ProfLinkEditBox, "TOPLEFT", 0, -30)
 	TipResponseEditBox:SetAutoFocus(false)
 	TipResponseEditBox:SetFontObject("GameFontHighlight")
 	TipResponseEditBox:SetText(ProEnchantersOptions["TipEmote"])
@@ -6104,35 +7001,21 @@ function ProEnchantersCreateOptionsFrame()
 		TipResponseEditBox:ClearFocus()
 	end)
 
-	-- Advert macro button (under Tip Emote)
-	local advertMacroBg = ScrollChild:CreateTexture(nil, "BACKGROUND")
-	advertMacroBg:SetColorTexture(unpack(MainButtonColorOpaque))
-	advertMacroBg:SetSize(150, 25)
-	advertMacroBg:SetPoint("TOPLEFT", TipResponsesHeader, "BOTTOMLEFT", 0, -12)
+	-- Window scale presets and Reset window sizes (see Helper_Forever.lua)
+	local ScaleSetting = PECreateScaleSetting(ScrollChild, { font = UIFontBasic, fontFile = peFontString,
+		fontSize = FontSize, buttonColor = MainButtonColorOpaque, selectedColor = ButtonHighlight })
+	ScaleSetting:SetPoint("TOPLEFT", ScrollChild, "TOPLEFT", 0, 0)
 
-	local advertMacroButton = CreateFrame("Button", nil, ScrollChild)
-	advertMacroButton:SetSize(150, 25)
-	advertMacroButton:SetPoint("CENTER", advertMacroBg, "CENTER", 0, 0)
-	advertMacroButton:SetText("Create advert macro")
-	local advertMacroButtonText = advertMacroButton:GetFontString()
-	advertMacroButtonText:SetFont(peFontString, FontSize, "")
-	advertMacroButton:SetNormalFontObject("GameFontHighlight")
-	advertMacroButton:SetHighlightFontObject("GameFontNormal")
-	advertMacroButton:SetScript("OnClick", function()
-		PECreateAdvertMacro()
-	end)
-
-	local advertMacroHint = ScrollChild:CreateFontString(nil, "OVERLAY")
-	advertMacroHint:SetFontObject(UIFontBasic)
-	advertMacroHint:SetPoint("LEFT", advertMacroBg, "RIGHT", 10, 0)
-	advertMacroHint:SetText(GREY .. "Makes a \"" .. PE_ADVERT_MACRO_NAME ..
-		"\" macro that posts your ad in Trade with your favorite enchants (click again after changing favorites)" .. ColorClose)
+	-- Advertisements: the line, the channels, the cycle timeout and the macro (see Helper_Forever.lua)
+	local AdvertSettings = PECreateAdvertSettings(ScrollChild, { font = UIFontBasic, fontFile = peFontString,
+		fontSize = FontSize, buttonColor = MainButtonColorOpaque, boxColor = MainWindowBackgroundTrans })
+	AdvertSettings:SetPoint("TOPLEFT", TipResponsesHeader, "BOTTOMLEFT", 0, -12)
 
 	-- Create a header for Tip Msg
 	local RaidIconHeader = ScrollChild:CreateFontString(nil, "OVERLAY")
 	RaidIconHeader:SetFontObject(UIFontBasic)
 	RaidIconHeader:SetPoint("TOPLEFT", TipResponsesHeader, "TOPLEFT", 0, -45)
-	RaidIconHeader:SetText("Auto Raid Icon:")
+	RaidIconHeader:SetText("Raid Icon Button (Shows on party creation, Hold Right Click and Drag to move the button)")
 
 	local defaultVal = "None"
 	if ProEnchantersOptions["RaidIcon"] == 0 then
@@ -6183,6 +7066,8 @@ function ProEnchantersCreateOptionsFrame()
 				seticon = 8
 			end
 			ProEnchantersOptions["RaidIcon"] = seticon
+			PESetRaidIcon = seticon
+			PERaidIconOptionChanged(seticon)
 		end
 	}
 
@@ -6297,6 +7182,8 @@ function ProEnchantersCreateOptionsFrame()
 		WelcomeMsgEditBox:SetText(WelcomeMsg)
 		TipMsgEditBox:SetText(TipMsg)
 		TradeMsgEditBox:SetText(TradeMsg)
+		ScrollChild.SoloLinkEditBox:SetText(PE_SOLO_LINK_DEFAULT)
+		ScrollChild.ProfLinkEditBox:SetText(PE_PROF_LINK_DEFAULT)
 	end)
 
 	-- Create a sync skills button at the bottom
@@ -6414,6 +7301,11 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersTriggersFrame:Hide()
 		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
 		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
+		if ProEnchantersQuestionTriggersFrame then ProEnchantersQuestionTriggersFrame:Hide() end
+		if ProEnchantersBreakdownFrame then ProEnchantersBreakdownFrame:Hide() end
+		if ProEnchantersOtherServicesFrame then ProEnchantersOtherServicesFrame:Hide() end
+		if ProEnchantersDataFrame and ProEnchantersDataFrame.peFromSettings then ProEnchantersDataFrame:Hide() end
+		if ProEnchantersBotCounterFrame and ProEnchantersBotCounterFrame.peFromSettings then ProEnchantersBotCounterFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -6452,6 +7344,7 @@ function ProEnchantersCreateOptionsFrame()
 	helpReminderHeader:SetPoint("BOTTOM", closeBg, "BOTTOM", 0, 5)
 	helpReminderHeader:SetText(STEELBLUE .. "Use /pehelp for more info" .. ColorClose)
 	helpReminderHeader:SetFont(peFontString, FontSize, "")
+	PEAddSettingsBarButtons(OptionsFrame, colorsButton, helpReminderHeader) -- Data Center, What's New
 
 	-- OptionsFrame On Show Script
 	OptionsFrame:SetScript("OnShow", function()
@@ -6467,6 +7360,8 @@ function ProEnchantersCreateOptionsFrame()
 		WelcomeMsgEditBox:SetText(welcomeMsg)
 		TipMsgEditBox:SetText(tipMsg)
 		TradeMsgEditBox:SetText(tradeMsg)
+		ScrollChild.SoloLinkEditBox:SetText(PESoloLinkTemplate())
+		ScrollChild.ProfLinkEditBox:SetText(PEProfLinkTemplate())
 		AutoInviteMsg = AutoInvMsg
 		WelcomeMsg = welcomeMsg
 		TipMsg = tipMsg
@@ -6476,6 +7371,11 @@ function ProEnchantersCreateOptionsFrame()
 		ProEnchantersTriggersFrame:Hide()
 		if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
 		if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
+		if ProEnchantersQuestionTriggersFrame then ProEnchantersQuestionTriggersFrame:Hide() end
+		if ProEnchantersBreakdownFrame then ProEnchantersBreakdownFrame:Hide() end
+		if ProEnchantersOtherServicesFrame then ProEnchantersOtherServicesFrame:Hide() end
+		if ProEnchantersDataFrame and ProEnchantersDataFrame.peFromSettings then ProEnchantersDataFrame:Hide() end
+		if ProEnchantersBotCounterFrame and ProEnchantersBotCounterFrame.peFromSettings then ProEnchantersBotCounterFrame:Hide() end
 		ProEnchantersWhisperTriggersFrame:Hide()
 		ProEnchantersImportFrame:Hide()
 		ProEnchantersCreditsFrame:Hide()
@@ -6497,6 +7397,9 @@ function ProEnchantersCreateOptionsFrame()
 		-- each row's text; its checkbox, box or button is anchored to it and moves with it
 		WorkWhileClosed = WorkWhileClosedHeader,
 		AlwaysShowTradeBtns = AlwaysShowTradeBtnsHeader,
+		TradeOptions = PECreateTradeWindowSettings(ScrollChild),
+		MatsCost = PECreateMatsCostSettings(ScrollChild), -- 15.2.7
+		CustomerRatings = PECreateCustomerRatingSettings and PECreateCustomerRatingSettings(ScrollChild), -- 15.2.8
 		AlwaysNewestPopup = AlwaysNewestPopupHeader,
 		EnableSounds = EnableSoundsHeader,
 		soundsButtonBg = soundsButtonBg,
@@ -6508,14 +7411,24 @@ function ProEnchantersCreateOptionsFrame()
 		DelayInviteMsg = DelayInviteMsgHeader,
 		DelayWorkOrder = DelayWorkOrderHeader,
 		DisableContextMenu = DisableContextMenuHeader,
+		ContextMenu = PECreateContextMenuSettings(ScrollChild),
 		EnableWhisperSpamWarning = EnableWhisperSpamWarningHeader,
 		EnableRecentWhisperedFilter = EnableRecentWhisperedFilterHeader,
+		RecentWhisperDelay = RecentWhisperDelayHeader,
+		EnableRecentInvitedFilter = EnableRecentInvitedFilterHeader,
+		RecentInviteDelay = RecentInviteDelayHeader,
 		TrimServerName = TrimServerNameHeader,
 		UseTargetForWorkOrder = UseTargetForWorkOrderHeader,
+		TradeTargetToTop = TradeTargetToTopHeader,
 		WhisperMats = WhisperMatsHeader,
+		PlainMats = PlainMatsHeader,
+		PlainEnchants = PlainEnchantsHeader,
+		PlainLowercase = PlainLowercaseHeader,
+		PlainShortEnchants = ScrollChild.PlainShortHeader,
 		OneItemPerLine = OneItemPerLineHeader,
 		EscClose = EscCloseHeader,
 		AutoSyncRecipes = AutoSyncRecipesHeader,
+		highValueButtonBg = highValueButtonBg,
 		MinimapButtonEnable = MinimapButtonEnableHeader,
 		ChatTabEnable = ChatTabEnableHeader,
 		TooltipsEnable = TooltipsEnableHeader,
@@ -6527,10 +7440,13 @@ function ProEnchantersCreateOptionsFrame()
 		DisableTradeStuff = DisableTradeStuffHeader,
 		SimplifyTips = SimplifyTipsHeader,
 		AlwaysWhisperThanksMsg = AlwaysWhisperThanksMsgHeader,
+		DebounceThankyous = DebounceThankyousHeader,
+		DebounceSeconds = DebounceSecondsHeader,
 		AutoMsgInstructions = AutoMsgInstructions,
 		AutoInviteMsgEditBoxHeader = AutoInviteMsgEditBoxHeader,
 		TipResponses = TipResponsesHeader,
-		advertMacroBg = advertMacroBg,
+		advertSettings = AdvertSettings,
+		scaleSetting = ScaleSetting,
 		RaidIcon = RaidIconHeader,
 		enchantFilterHeader = enchantFilterHeader,
 	})
@@ -6590,7 +7506,7 @@ function ProEnchantersCreateCreditsFrame()
 	MainCreditsHeader:SetFontObject("GameFontHighlight")
 	MainCreditsHeader:SetPoint("TOP", PFP, "BOTTOM", 0, -10)
 	MainCreditsHeader:SetText("Pro Enchanters add-on created by" ..
-		STEELBLUE .. " EffinOwen" .. ColorClose .. ".\nCome say Hello on discord!")
+		STEELBLUE .. " EffinOwen" .. ColorClose .. ".\nCome say Hello on Discord!")
 	MainCreditsHeader:SetFont(peFontString, FontSize + 2, "")
 
 	local discordButton = CreateFrame("Button", nil, CreditsFrame)
@@ -6605,7 +7521,7 @@ function ProEnchantersCreateCreditsFrame()
 		ChatFrame1EditBox:Show()
 		ChatFrame1EditBox:SetFocus()
 		print(SEAGREEN ..
-			"Highlight and hit control+C to copy the discord link and then paste it into any web browser" .. ColorClose)
+			"Highlight and hit Ctrl+C to copy the Discord link and then paste it into any web browser" .. ColorClose)
 		ChatFrame1EditBox:SetText("https://discord.gg/qT6bRk4eUa")
 	end)
 
@@ -6693,7 +7609,7 @@ function ProEnchantersCreateCreditsFrame()
 	local versionHeader = CreditsFrame:CreateFontString(nil, "OVERLAY")
 	versionHeader:SetFontObject("GameFontGreen")
 	versionHeader:SetPoint("BOTTOMRIGHT", closeBg, "BOTTOMRIGHT", -10, 6)
-	versionHeader:SetText(STEELBLUE .. version .. ColorClose)
+	versionHeader:SetText(STEELBLUE .. ((version ~= "") and ("v" .. version) or "") .. ColorClose)
 	versionHeader:SetFont(peFontString, FontSize, "")
 
 	return CreditsFrame
@@ -7355,7 +8271,7 @@ function ProEnchantersCreateSoundsFrame()
 	local defaultValPotentialCustomer = ProEnchantersOptions["PotentialCustomerSound"]
 
 	local potentialcustomer_opts = {
-		['name'] = 'partyjoinsound',
+		['name'] = 'potentialcustomersound', -- 15.2.8: had Party Join's name
 		['parent'] = SoundsFrame,
 		['title'] = defaultValPotentialCustomer,
 		['items'] = allSounds,
@@ -7385,6 +8301,14 @@ function ProEnchantersCreateSoundsFrame()
 
 	local NewTradeDD = createScrollableDropdown(newtrade_opts)
 	NewTradeDD:SetPoint("TOP", NewTradeHeader, "BOTTOM", 0, -5)
+
+	-- 15.2.8: Low Rating Warning Sound and VIP Sound, a second row (CustomerRatings.lua)
+	if PEAddCustomerRatingSounds then
+		-- under Party Join Sound and Potential Customer Sound (their dropdowns sit 20 and 10 px left of their names)
+		PEAddCustomerRatingSounds(SoundsFrame, createScrollableDropdown, PartyJoinDD, PotentialCustomerDD, allSounds, -20, -10)
+		SoundsFrame:SetHeight(620)
+		bgTexture:SetHeight(595)
+	end
 
 
 	-- Create a close button background
@@ -7476,6 +8400,29 @@ function ProEnchantersCreatePopupFrame()
 	popupNumber:SetText("0")
 	PopupFrame.popupNumber = popupNumber
 
+	-- Location button (top left, on every pop up with a player): a /who for the pop up's player; their zone shows
+	-- as "In: Zone" left of the first button, and stays with that pop up (see PEPopupGetLocation)
+	local locationBtn = CreateFrame("Button", nil, PopupFrame)
+	locationBtn:SetSize(18, 18)
+	locationBtn:SetPoint("LEFT", titleBg, "LEFT", 4, 0)
+	locationBtn:SetNormalTexture(237381) -- INV_Misc_Map02
+	locationBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+	locationBtn:RegisterForClicks("LeftButtonUp")
+	locationBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT") -- top right of the button, like the other tooltips
+		GameTooltip:SetText("Get Location?")
+		GameTooltip:Show()
+	end)
+	locationBtn:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
+	locationBtn:SetScript("OnClick", function()
+		-- straight from the click: the game only sends a /who from a mouse click or key press
+		PEPopupGetLocation(tonumber(popupNumber:GetText()))
+	end)
+	locationBtn:Hide()
+	PopupFrame.locationBtn = locationBtn
+
 	------- No Popup
 	local NoPopupsText = PopupFrame:CreateFontString(nil, "OVERLAY")
 	NoPopupsText:SetFontObject("GameFontHighlight")
@@ -7486,34 +8433,123 @@ function ProEnchantersCreatePopupFrame()
 	NoPopupsText:Show() -- Hide during testing for now
 
 	------- Invite
-	local playerToInvite = PopupFrame:CreateFontString(nil, "OVERLAY")
+	-- The player's name is a button: clicking it (or the speech bubble beside it) opens the chat box
+	-- whispering that player, the same as typing "/w Player Name", so you can send them something of your
+	-- own before you choose what to do with the pop up. The bubble is dimmed until the name or the bubble
+	-- is hovered, then both light up. An Enchant Specific Trigger's "(Enchant name)" sits after the bubble.
+	local inviteNameIconSize = FontSize + 4
+	local inviteNameGap = 4
+
+	local playerToInviteBtn = CreateFrame("Button", nil, PopupFrame)
+	playerToInviteBtn:SetPoint("TOP", bgTexture, "TOP", 0, -8)
+	playerToInviteBtn:SetSize(120, inviteNameIconSize + 4)
+	playerToInviteBtn:RegisterForClicks("LeftButtonUp")
+	playerToInviteBtn:Hide()
+	PopupFrame.playerToInviteBtn = playerToInviteBtn
+
+	local playerToInvite = playerToInviteBtn:CreateFontString(nil, "OVERLAY")
 	playerToInvite:SetFontObject("GameFontHighlight")
-	playerToInvite:SetPoint("TOP", bgTexture, "TOP", 0, -10)
-	playerToInvite:SetText("Players Name")
+	playerToInvite:SetPoint("LEFT", playerToInviteBtn, "LEFT", 0, 0)
+	playerToInvite:SetText("Player's Name")
 	playerToInvite:SetFont(peFontString, FontSize + 2, "")
-	playerToInvite:Hide()
 	PopupFrame.playerToInvite = playerToInvite
+
+	local playerToInviteIcon = playerToInviteBtn:CreateTexture(nil, "OVERLAY")
+	playerToInviteIcon:SetTexture(2056011) -- ui-chat speech bubble
+	playerToInviteIcon:SetSize(inviteNameIconSize, inviteNameIconSize)
+	playerToInviteIcon:SetPoint("LEFT", playerToInvite, "RIGHT", inviteNameGap, 0)
+	PopupFrame.playerToInviteIcon = playerToInviteIcon
+
+	-- the "(Enchant name)" of an Enchant Specific Trigger, not part of the button
+	local playerToInviteSpecific = PopupFrame:CreateFontString(nil, "OVERLAY")
+	playerToInviteSpecific:SetFontObject("GameFontHighlight")
+	playerToInviteSpecific:SetPoint("LEFT", playerToInviteBtn, "RIGHT", inviteNameGap, 0)
+	playerToInviteSpecific:SetText("")
+	playerToInviteSpecific:SetFont(peFontString, FontSize + 2, "")
+	playerToInviteSpecific:Hide()
+	PopupFrame.playerToInviteSpecific = playerToInviteSpecific
+
+	-- dimmed: no colour, darker and partly see-through; lit: the icon as it is and the name in gold
+	local function inviteNameHighlight(lit)
+		if playerToInviteIcon.SetDesaturated then
+			playerToInviteIcon:SetDesaturated(not lit)
+		end
+		if lit then
+			playerToInviteIcon:SetVertexColor(1, 1, 1, 1)
+			playerToInvite:SetTextColor(1, 0.82, 0, 1)
+		else
+			playerToInviteIcon:SetVertexColor(0.6, 0.6, 0.6, 0.6)
+			playerToInvite:SetTextColor(1, 1, 1, 1)
+		end
+	end
+	inviteNameHighlight(false)
+
+	playerToInviteBtn:SetScript("OnEnter", function()
+		inviteNameHighlight(true)
+	end)
+	playerToInviteBtn:SetScript("OnLeave", function()
+		inviteNameHighlight(false)
+	end)
+	playerToInviteBtn:SetScript("OnClick", function()
+		-- the name exactly as it came from chat (full "First Last", and the realm if it had one)
+		local whisperName = PopupFrame.playerToInviteName
+		if whisperName and whisperName ~= "" then
+			PEOpenWhisper(whisperName)
+		end
+	end)
+
+	-- Sets the name (and the specific enchant, if any), sizes the button to the name plus the bubble and
+	-- keeps the whole line centred. whisperName is who the click whispers.
+	local function popupSetInviteName(displayName, whisperName, specificText)
+		PopupFrame.playerToInviteName = whisperName
+		playerToInvite:SetText(displayName or "")
+		local nameW = playerToInvite:GetStringWidth() or 0
+		local btnW = nameW + inviteNameGap + inviteNameIconSize
+		playerToInviteBtn:SetWidth(btnW)
+		local lineW = btnW
+		if specificText and specificText ~= "" then
+			playerToInviteSpecific:SetText(specificText)
+			lineW = lineW + inviteNameGap + (playerToInviteSpecific:GetStringWidth() or 0)
+			if playerToInviteBtn:IsShown() then
+				playerToInviteSpecific:Show()
+			end
+		else
+			playerToInviteSpecific:SetText("")
+			playerToInviteSpecific:Hide()
+		end
+		-- centre the whole line (name, bubble, specific enchant) on the pop up
+		playerToInviteBtn:ClearAllPoints()
+		playerToInviteBtn:SetPoint("TOPLEFT", bgTexture, "TOP", -math.floor(lineW / 2), -8)
+		inviteNameHighlight(playerToInviteBtn:IsMouseOver() and playerToInviteBtn:IsShown())
+	end
+	PopupFrame.SetInviteName = popupSetInviteName
 
 	local playerToInviteMsg = PopupFrame:CreateFontString(nil, "OVERLAY")
 	playerToInviteMsg:SetFontObject("GameFontHighlight")
-	playerToInviteMsg:SetPoint("TOP", playerToInvite, "BOTTOM", 0, -10)
+	playerToInviteMsg:SetPoint("TOP", bgTexture, "TOP", 0, -(8 + inviteNameIconSize + 4 + 8))
 	playerToInviteMsg:SetText("msg")
 	playerToInviteMsg:SetWidth(590)
 	playerToInviteMsg:SetFont(peFontString, FontSize + 2, "")
 	playerToInviteMsg:Hide()
 	PopupFrame.playerToInviteMsg = playerToInviteMsg
 
-	local inviteFrames = {playerToInvite, playerToInviteMsg}
+	local inviteFrames = {playerToInviteBtn, playerToInviteMsg}
 
 	local function popupHideInvFrames(show)
 		if show == "Show" then 
 			for i, f in ipairs(inviteFrames) do
 				f:Show()
 			end
+			-- the specific enchant only shows when this pop up has one
+			if playerToInviteSpecific:GetText() and playerToInviteSpecific:GetText() ~= "" then
+				playerToInviteSpecific:Show()
+			end
 		else
 			for i, f in ipairs(inviteFrames) do
 				f:Hide()
 			end
+			playerToInviteSpecific:Hide()
+			inviteNameHighlight(false)
 		end
 	end
 
@@ -7540,7 +8576,7 @@ function ProEnchantersCreatePopupFrame()
 	local customerNameCusReq = PopupFrame:CreateFontString(nil, "OVERLAY")
 	customerNameCusReq:SetFontObject("GameFontHighlight")
 	customerNameCusReq:SetPoint("LEFT", customRequestCenter, "RIGHT", 5, 0)
-	customerNameCusReq:SetText("Players Name")
+	customerNameCusReq:SetText("Player's Name")
 	customerNameCusReq:SetFont(peFontString, FontSize + 2, "")
 	customerNameCusReq:Hide()
 	PopupFrame.customerNameCusReq = customerNameCusReq
@@ -7590,7 +8626,7 @@ function ProEnchantersCreatePopupFrame()
 	local playerForDelayedWO = PopupFrame:CreateFontString(nil, "OVERLAY")
 	playerForDelayedWO:SetFontObject("GameFontHighlight")
 	playerForDelayedWO:SetPoint("TOP", bgTexture, "TOP", 0, -10)
-	playerForDelayedWO:SetText("Players Name")
+	playerForDelayedWO:SetText("Player's Name")
 	playerForDelayedWO:SetFont(peFontString, FontSize + 2, "")
 	playerForDelayedWO:Hide()
 	PopupFrame.playerForDelayedWO = playerForDelayedWO
@@ -7642,7 +8678,7 @@ function ProEnchantersCreatePopupFrame()
 	local customerNameExpense = PopupFrame:CreateFontString(nil, "OVERLAY")
 	customerNameExpense:SetFontObject("GameFontHighlight")
 	customerNameExpense:SetPoint("LEFT", expenseFrameCenter, "RIGHT", 5, 0)
-	customerNameExpense:SetText("Players Name")
+	customerNameExpense:SetText("Player's Name")
 	customerNameExpense:SetFont(peFontString, FontSize + 2, "")
 	customerNameExpense:Hide()
 	PopupFrame.customerNameExpense = customerNameExpense
@@ -7780,6 +8816,17 @@ function ProEnchantersCreatePopupFrame()
 	button1Bg:SetPoint("BOTTOMRIGHT", button1, "BOTTOMRIGHT", 0, 0)
 	PopupFrame.button1Bg = button1Bg
 
+	-- "In: Zone" from the Location button, left of the first button
+	local locationText = PopupFrame:CreateFontString(nil, "OVERLAY")
+	locationText:SetFontObject("GameFontHighlight")
+	locationText:SetPoint("RIGHT", button1, "LEFT", -12, 0)
+	locationText:SetWidth(170)
+	locationText:SetJustifyH("RIGHT")
+	locationText:SetWordWrap(false)
+	locationText:SetText("")
+	locationText:Hide()
+	PopupFrame.locationText = locationText
+
 	local button2 = CreateFrame("Button", nil, PopupFrame)
 	button2:SetSize(60, 15)                                 -- Adjust size as needed
 	button2:SetPoint("LEFT", button1, "RIGHT", 10, 0) -- Adjust position as needed
@@ -7836,6 +8883,14 @@ function ProEnchantersCreatePopupFrame()
 	PopupFrame.HideButtonFrames = popupHideButtonFrames
 
 	local function popupChangeButtonFrames(popupType)
+		-- the Location button and its text go with every pop up that has a player
+		if popupType == "invite" or popupType == "cusreq" or popupType == "expense" or popupType == "delayedwo" then
+			locationBtn:Show()
+			locationText:Show()
+		else
+			locationBtn:Hide()
+			locationText:Hide()
+		end
 		if popupType == "invite" then
 			popupHideButtonFrames("Show")
 			button1:SetText("Invite")
@@ -7858,6 +8913,13 @@ function ProEnchantersCreatePopupFrame()
 		elseif popupType == "delayedwo" then
 			popupHideButtonFrames("Show")
 			button1:SetText("Create")
+			button3:SetText("Cancel")
+			button2:Hide()
+			button2Bg:Hide()
+
+		elseif popupType == "rate" then -- 15.2.8 (CustomerRatings.lua)
+			popupHideButtonFrames("Show")
+			button1:SetText("Save")
 			button3:SetText("Cancel")
 			button2:Hide()
 			button2Bg:Hide()
@@ -7964,6 +9026,13 @@ function ProEnchantersCreatePopupFrame()
 		bgTexture:SetSize(600, 115)
 	end
 	PopupFrame.PopupResetSize = PopupResetSize
+	-- 15.2.8: a taller pop up (the Rate pop up)
+	PopupFrame.PopupSetHeight = function(h)
+		PopupFrame:SetSize(600, h)
+		titleBg:SetSize(600 - 2, 24)
+		closeBg:SetSize(600 - 2, 24)
+		bgTexture:SetSize(600, h - 25)
+	end
 
 	local function PopupFrameSetInvMsg(msg)
 		playerToInviteMsg:SetText(msg)
@@ -8064,7 +9133,7 @@ end
 function ProEnchantersCreateTriggersFrame()
 	local TriggersFrame = CreateFrame("Frame", "ProEnchantersTriggersFrame", UIParent, "BackdropTemplate")
 	TriggersFrame:SetFrameStrata("FULLSCREEN")
-	TriggersFrame:SetSize(800, 578) -- Adjust height as needed
+	TriggersFrame:SetSize(800, 604) -- Adjust height as needed
 	TriggersFrame:SetPoint("TOP", 0, -300)
 	TriggersFrame:SetMovable(true)
 	TriggersFrame:EnableMouse(true)
@@ -8088,14 +9157,15 @@ function ProEnchantersCreateTriggersFrame()
 	-- Create a full background texture
 	local bgTexture = TriggersFrame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(800, 553)
-	bgTexture:SetPoint("TOP", TriggersFrame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", TriggersFrame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", TriggersFrame, "BOTTOMRIGHT", 0, 0)
 
 	-- Create a title background
 	local titleBg = TriggersFrame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(800, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", TriggersFrame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", TriggersFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", TriggersFrame, "TOPRIGHT", 0, 0)
 
 	-- Create a title for Options
 	local titleHeader = TriggersFrame:CreateFontString(nil, "OVERLAY")
@@ -8111,7 +9181,7 @@ function ProEnchantersCreateTriggersFrame()
 	local expCityText = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	expCityText:SetFontObject(UIFontBasic)
 	expCityText:SetPoint("LEFT", expCityCb, "RIGHT", 4, 1)
-	expCityText:SetText("Experimental: Filter requests that are likely from other cities")
+	expCityText:SetText("Filter requests that are likely from other cities")
 	expCityCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["ExpCityFilters"] = self:GetChecked() and true or false
 		PEUpdateCurrentCity()
@@ -8123,27 +9193,43 @@ function ProEnchantersCreateTriggersFrame()
 	expEnchantCb:SetPoint("TOPLEFT", expCityCb, "BOTTOMLEFT", 0, -2)
 	expEnchantCb:SetSize(24, 24)
 	expEnchantCb:SetHitRectInsets(0, 0, 0, 0)
+	TriggersFrame.expEnchantCb = expEnchantCb -- 15.2.7: ticked by the one time filter question
 	local expEnchantText = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	expEnchantText:SetFontObject(UIFontBasic)
 	expEnchantText:SetPoint("LEFT", expEnchantCb, "RIGHT", 4, 1)
-	expEnchantText:SetText("Experimental: Filter requests from enchants I do not have learned")
+	expEnchantText:SetText("Filter requests for enchants I have not learned")
 	expEnchantCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["ExpUnlearnedFilters"] = self:GetChecked() and true or false
 		PEUpdateExperimentalText()
 	end)
 	TriggersFrame.expEnchantCb = expEnchantCb
 
+	-- Profession links: any message with a profession link (the hidden link code starts with "trade:")
+	local expProfLinkCb = CreateFrame("CheckButton", nil, TriggersFrame, "ChatConfigCheckButtonTemplate")
+	expProfLinkCb:SetPoint("TOPLEFT", expEnchantCb, "BOTTOMLEFT", 0, -2)
+	expProfLinkCb:SetSize(24, 24)
+	expProfLinkCb:SetHitRectInsets(0, 0, 0, 0)
+	local expProfLinkText = TriggersFrame:CreateFontString(nil, "OVERLAY")
+	expProfLinkText:SetFontObject(UIFontBasic)
+	expProfLinkText:SetPoint("LEFT", expProfLinkCb, "RIGHT", 4, 1)
+	expProfLinkText:SetText("Filter profession links (helps filter other enchanters from triggering)")
+	expProfLinkCb:SetScript("OnClick", function(self)
+		ProEnchantersOptions["ExpProfessionLinkFilter"] = self:GetChecked() and true or false
+		PEUpdateExperimentalText()
+	end)
+	TriggersFrame.expProfLinkCb = expProfLinkCb
+
 	local InstructionsHeader = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	InstructionsHeader:SetFontObject(UIFontBasic)
 	InstructionsHeader:SetPoint("TOP", titleBg, "BOTTOM", 0, -5)
 	InstructionsHeader:SetText(
 		"Add words below separated by commas to enable new triggers/filters. Filters can be typed in any case, they are always compared in lower-case." ..
-		"\nTriggers tell the addon you want to invite a player, Filters tell the addon you want to ignore a message. Filters over-rule Triggers." .. 
+		"\nTriggers tell the addon you want to invite a player, Filters tell the addon you want to ignore a message. Filters overrule Triggers." .. 
 		--"\nYou can add filters inside of brackets (example: [word] ) to be more explicit in its search. Supports * wildcard. (example [sw] would filter 'sw' but not 'swell')" ..
 		"\nFilters search the entire text, Triggers search the start of each word. To ignore a player, use Ignored Players in the settings.")
 
 	local FilteredWordsHeader = CreateFrame("Button", nil, TriggersFrame)
-	FilteredWordsHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -127)
+	FilteredWordsHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -153) -- under the three filter checkboxes
 	FilteredWordsHeader:SetText("Filtered Words:")
 	FilteredWordsHeader:SetSize(70, 30)
 	local FilteredWordsHeaderText = FilteredWordsHeader:GetFontString()
@@ -8157,8 +9243,8 @@ function ProEnchantersCreateTriggersFrame()
 		GameTooltip:AddDoubleLine("Example: [if]","Filters: '" .. RED .. "if" .. ColorClose .. " i was able to fly', 'anyone know --" .. RED .. "-if-" .. ColorClose .. "-- i can fly?', WILL NOT filter: 'lf lifesteal enchant'")
 		GameTooltip:AddDoubleLine("Example: t*b*[org*]","Filters: 'lf port tb -> org', 'lf port thunderbluff to orgrimmar'")
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("The [] around a filter will tell the add-on to only consider the word if does not start or end with another letter.")
 		GameTooltip:AddLine("Examples for [org]: '-->org<--', ' >  org  <', 'org.' would all get filtered, 'orgrimmar' or 'borg' would not.")
+		PEAddWordSymbolsHelp(GameTooltip)
 		GameTooltip:Show()
 	end)
 	FilteredWordsHeader:SetScript("OnLeave", function(self)
@@ -8274,9 +9360,10 @@ function ProEnchantersCreateTriggersFrame()
 	ExpFiltersHeader:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine("Generated Filters")
-		GameTooltip:AddLine("Added by the two Experimental options above, read only.", 1, 1, 1)
+		GameTooltip:AddLine("Added by the filter options above, read only.", 1, 1, 1)
 		GameTooltip:AddLine("They are not saved into your Filtered Words: unticking an option takes away only these.", 1, 1, 1)
 		GameTooltip:AddLine("They match whole words: 'in uc' filters 'lf ench in UC!' but not 'join ucla'.", 1, 1, 1)
+		GameTooltip:AddLine("trade: filters any message with a profession link in it (Enchanting or any other profession).", 1, 1, 1)
 		GameTooltip:Show()
 	end)
 	ExpFiltersHeader:SetScript("OnLeave", function(self)
@@ -8328,8 +9415,7 @@ function ProEnchantersCreateTriggersFrame()
 		GameTooltip:AddDoubleLine("Example: ench","Triggers: 'lf " .. GREEN .. "ench" .. ColorClose .. "anter', 'lf 42 str to boots " .. GREEN .. "ench" .. ColorClose .. "antment', 'lf major " .. GREEN .. "ench" .. ColorClose .. "antingpowers'")
 		GameTooltip:AddDoubleLine("Example: [lf enchanter]","Triggers: '" .. GREEN .. "lf enchanter!" .. ColorClose .. "', 'I am " .. GREEN .. "lf enchanter" .. ColorClose .. " in org', WILL NOT trigger 'lf gigaenchanter'")
 		GameTooltip:AddDoubleLine("Example: ^lf enchanter$","Triggers: '" .. GREEN .. "lf enchanter" .. ColorClose .. "', WILL NOT trigger: 'im lf enchanter', 'lf enchanter pls'")
-		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("The ^ denotes the very beginning of a message, $ denotes the very end of a message.")
+		PEAddWordSymbolsHelp(GameTooltip)
 		GameTooltip:Show()
 	end)
 	TriggerWordsHeader:SetScript("OnLeave", function(self)
@@ -8435,7 +9521,7 @@ function ProEnchantersCreateTriggersFrame()
 	local expFavText = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	expFavText:SetFontObject(UIFontBasic)
 	expFavText:SetPoint("LEFT", expFavCb, "RIGHT", 4, 1)
-	expFavText:SetText("Experimental: Build specific triggers list for favorite enchants.")
+	expFavText:SetText("Build specific triggers list for favorite enchants.")
 	expFavCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["ExpFavoriteTriggers"] = self:GetChecked() and true or false
 		PE_FAV_TRIGGER_CACHE.checkedAt = nil
@@ -8453,7 +9539,7 @@ function ProEnchantersCreateTriggersFrame()
 	local expTrigText = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	expTrigText:SetFontObject(UIFontBasic)
 	expTrigText:SetPoint("LEFT", expTrigCb, "RIGHT", 4, 1)
-	expTrigText:SetText("Experimental: Trigger on requests for enchants I have learned")
+	expTrigText:SetText("Trigger on requests for enchants I have learned")
 	expTrigCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["ExpLearnedTriggers"] = self:GetChecked() and true or false
 		PEUpdateExperimentalText()
@@ -8522,8 +9608,9 @@ function ProEnchantersCreateTriggersFrame()
 	InvWordsHeader:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine("Inv Examples")
-		GameTooltip:AddDoubleLine("Example: inv","Triggers: 'inv me pls', 'invite please'")
-		GameTooltip:AddDoubleLine("Example: !inv","Triggers: '!inv pls, '!invite me please'")
+		GameTooltip:AddDoubleLine("Example: inv","Triggers: 'inv me pls', 'can i get an inv?'")
+		GameTooltip:AddDoubleLine("Example: invite","Triggers: 'invite please', 'invite me?'")
+		GameTooltip:AddDoubleLine("Example: !inv","Triggers: '!inv pls', 'please !inv'")
 		GameTooltip:AddDoubleLine("Example: potatosoup","Triggers: 'id like some potatosoup ;)', 'potatosoup me'")
 		GameTooltip:Show()
 	end)
@@ -8662,7 +9749,7 @@ function ProEnchantersCreateTriggersFrame()
 	end)
 
 	local TestMsgBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
-	TestMsgBg:SetSize(465, 25)
+	TestMsgBg:SetSize(370, 25) -- (15.1.6: 465 -> 370, room for the Breakdown button)
 	TestMsgBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
 	TestMsgBg:SetPoint("LEFT", TestPlayerBg, "RIGHT", 10, 0)
 
@@ -8673,7 +9760,7 @@ function ProEnchantersCreateTriggersFrame()
 
 	-- Create an EditBox for Filtered Words
 	local TestMsgEditBox = CreateFrame("EditBox", "ProEnchantersTestMsgEditBox", TriggersFrame)
-	TestMsgEditBox:SetSize(460, 20)
+	TestMsgEditBox:SetSize(365, 20)
 	TestMsgEditBox:SetPoint("LEFT", TestMsgBg, "LEFT", 10, 0)
 	TestMsgEditBox:SetAutoFocus(false)
 	TestMsgEditBox:EnableMouse(true)
@@ -8695,12 +9782,34 @@ function ProEnchantersCreateTriggersFrame()
 	TestBtnBg:SetSize(47, 25)                           -- Adjust size as needed
 	TestBtnBg:SetPoint("LEFT", TestMsgBg, "RIGHT", 10, 0)
 
+	-- The result goes just below the Test Message box and grows downwards (the window gets taller when it needs to),
+	-- so a long result never spills over the boxes above it or past the bottom of the window
 	local TestResponseTxt = TriggersFrame:CreateFontString(nil, "OVERLAY")
 	TestResponseTxt:SetFontObject(UIFontBasic)
-	TestResponseTxt:SetPoint("TOPLEFT", TestHeader, "BOTTOMLEFT", 0, -5)
-	TestResponseTxt:SetText("")
+	TestResponseTxt:SetPoint("TOPLEFT", TestMsgBg, "BOTTOMLEFT", 0, -5)
+	TestResponseTxt:SetWidth(TestMsgBg:GetWidth() + 10 + TestBtnBg:GetWidth() + 8 + 85) -- under the message box and the Test and Breakdown buttons
+	TestResponseTxt:SetJustifyH("LEFT")
+	TestResponseTxt:SetJustifyV("TOP")
 	TestResponseTxt:SetWordWrap(true)
-	TestResponseTxt:SetSize(700, 80)
+	TestResponseTxt:SetText("")
+	TriggersFrame.TestResponseTxt = TestResponseTxt
+
+	-- How tall the window has to be to show the whole result above the bottom bar (nil if the game can't tell yet)
+	function TriggersFrame.TestResultHeight()
+		local top, below = TriggersFrame:GetTop(), TestMsgBg:GetBottom()
+		if not (top and below) then
+			return nil
+		end
+		local text = TestResponseTxt:GetText()
+		local textHeight = (text and text ~= "") and (TestResponseTxt:GetStringHeight() or 0) or 0
+		return math.ceil(top - below + 5 + textHeight + 24 + 8) -- 24 the bottom bar, 8 a little space above it
+	end
+
+	local function FitTestResult()
+		if TriggersFrame.Relayout then
+			TriggersFrame.Relayout()
+		end
+	end
 
 	local function TestFilterMsg()
 		local author2 = TestPlayerEditBox:GetText()
@@ -8760,11 +9869,12 @@ function ProEnchantersCreateTriggersFrame()
 		else
 			TestResponseTxt:SetText(tfound .. GREY .. "--\n" .. ColorClose .. printout)
 		end
+		FitTestResult()
 	end
 
 	-- Create a reset button at the bottom
 	local TestBtn = CreateFrame("Button", nil, TriggersFrame)
-	TestBtn:SetSize(150, 25)                                     -- Adjust size as needed
+	TestBtn:SetSize(47, 25) -- the size of its background (it was 150, which reached over the Breakdown button)
 	TestBtn:SetPoint("CENTER", TestBtnBg, "CENTER", 0, 0) -- Adjust position as needed
 	TestBtn:SetText("Test")
 	local TestBtnText = TestBtn:GetFontString()
@@ -8775,11 +9885,40 @@ function ProEnchantersCreateTriggersFrame()
 		TestFilterMsg()
 	end)
 
+	-- Breakdown: every filter and trigger that hits the test message, and the enchant it names (15.1.6)
+	local BreakdownBtnBg = TriggersFrame:CreateTexture(nil, "OVERLAY")
+	BreakdownBtnBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	BreakdownBtnBg:SetSize(85, 25)
+	BreakdownBtnBg:SetPoint("LEFT", TestBtnBg, "RIGHT", 8, 0)
+	local BreakdownBtn = CreateFrame("Button", nil, TriggersFrame)
+	BreakdownBtn:SetSize(85, 25)
+	BreakdownBtn:SetPoint("CENTER", BreakdownBtnBg, "CENTER", 0, 0)
+	BreakdownBtn:SetText("Breakdown")
+	BreakdownBtn:GetFontString():SetFont(peFontString, FontSize, "")
+	BreakdownBtn:SetNormalFontObject("GameFontHighlight")
+	BreakdownBtn:SetHighlightFontObject("GameFontNormal")
+	BreakdownBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Breakdown")
+		GameTooltip:AddLine("Every filter and trigger that hits the test message, and the enchant it names.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	BreakdownBtn:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
+	BreakdownBtn:SetScript("OnClick", function()
+		if ProEnchantersBreakdownFrame then
+			ProEnchantersBreakdownFrame.Open(TestPlayerEditBox:GetText(), TestMsgEditBox:GetText())
+		end
+	end)
+	TriggersFrame.BreakdownBtn = BreakdownBtn
+
 	-- Create a close button background
 	local closeBg = TriggersFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", TriggersFrame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", TriggersFrame, "BOTTOMRIGHT", -1, 1)
 
 
 	-- Create a reset button at the bottom
@@ -8801,11 +9940,28 @@ function ProEnchantersCreateTriggersFrame()
 	end)
 
 
-	-- Enchant Specific Triggers: opens its own window (its back button returns here).
-	-- Sits above the right end of the Trigger Words box, on the first experimental triggers checkbox's line.
+	-- Question Triggers and Enchant Specific Triggers: each opens its own window (its back button returns here).
+	-- They sit above the right end of the Trigger Words box, on the first experimental triggers checkbox's line.
+	local questionTriggersButton = CreateFrame("Button", nil, TriggersFrame)
+	questionTriggersButton:SetSize(125, 22)
+	questionTriggersButton:SetPoint("BOTTOMRIGHT", TriggerScrollBg, "TOPRIGHT", 0, 29)
+	local questionTriggersButtonBg = questionTriggersButton:CreateTexture(nil, "BACKGROUND")
+	questionTriggersButtonBg:SetColorTexture(unpack(ButtonStandardAndThumb))
+	questionTriggersButtonBg:SetAllPoints(questionTriggersButton)
+	questionTriggersButton:SetText("Question Triggers")
+	questionTriggersButton:GetFontString():SetFont(peFontString, FontSize, "")
+	questionTriggersButton:SetNormalFontObject("GameFontHighlight")
+	questionTriggersButton:SetHighlightFontObject("GameFontNormal")
+	questionTriggersButton:SetScript("OnClick", function()
+		if PEOpenQuestionTriggers then
+			PEOpenQuestionTriggers()
+		end
+	end)
+	TriggersFrame.questionTriggersButton = questionTriggersButton
+
 	local enchantTriggersButton = CreateFrame("Button", nil, TriggersFrame)
-	enchantTriggersButton:SetSize(170, 22)
-	enchantTriggersButton:SetPoint("BOTTOMRIGHT", TriggerScrollBg, "TOPRIGHT", 0, 29)
+	enchantTriggersButton:SetSize(160, 22)
+	enchantTriggersButton:SetPoint("RIGHT", questionTriggersButton, "LEFT", -6, 0)
 	local enchantTriggersButtonBg = enchantTriggersButton:CreateTexture(nil, "BACKGROUND")
 	enchantTriggersButtonBg:SetColorTexture(unpack(ButtonStandardAndThumb))
 	enchantTriggersButtonBg:SetAllPoints(enchantTriggersButton)
@@ -8868,9 +10024,11 @@ function ProEnchantersCreateTriggersFrame()
 	helpReminderHeader:SetText(STEELBLUE .. "Thanks for using Pro Enchanters!" .. ColorClose)
 
 	-- Layout: the two Experimental boxes show only when their options are on, the rest moves up when hidden.
-	-- Heights: 450 the original window, +52 the two triggers checkbox rows, +128 the filters box, +76 the triggers box.
+	-- Heights: 450 the original window, +52 the two triggers checkbox rows, +26 the profession links checkbox row,
+	-- +128 the filters box, +76 the triggers box.
 	function TriggersFrame.Relayout()
 		local filtersOn = ProEnchantersOptions["ExpCityFilters"] == true or ProEnchantersOptions["ExpUnlearnedFilters"] == true
+			or ProEnchantersOptions["ExpProfessionLinkFilter"] == true
 		local triggersOn = ProEnchantersOptions["ExpLearnedTriggers"] == true or ProEnchantersOptions["ExpFavoriteTriggers"] == true
 		for _, part in ipairs(TriggersFrame.expParts) do
 			part:SetShown(filtersOn)
@@ -8896,7 +10054,12 @@ function ProEnchantersCreateTriggersFrame()
 			InvWordsHeader:SetPoint("TOPLEFT", TriggerWordsHeader, "BOTTOMLEFT", 0, -50)
 			InvScrollBg:SetPoint("TOP", TriggerScrollFrame, "BOTTOM", 0, -25)
 		end
-		local height = 450 + 52 + (filtersOn and 128 or 0) + (triggersOn and 76 or 0)
+		local height = 450 + 52 + 26 + (filtersOn and 128 or 0) + (triggersOn and 76 or 0)
+		-- taller when the Test result needs the room
+		local needed = TriggersFrame.TestResultHeight and TriggersFrame.TestResultHeight()
+		if needed and needed > height then
+			height = needed
+		end
 		TriggersFrame:SetHeight(height)
 		bgTexture:SetHeight(height - 25)
 	end
@@ -8905,6 +10068,7 @@ function ProEnchantersCreateTriggersFrame()
 	TriggersFrame:SetScript("OnShow", function()
 		expCityCb:SetChecked(ProEnchantersOptions["ExpCityFilters"] == true)
 		expEnchantCb:SetChecked(ProEnchantersOptions["ExpUnlearnedFilters"] == true)
+		expProfLinkCb:SetChecked(ProEnchantersOptions["ExpProfessionLinkFilter"] == true)
 		expTrigCb:SetChecked(ProEnchantersOptions["ExpLearnedTriggers"] == true)
 		expFavCb:SetChecked(ProEnchantersOptions["ExpFavoriteTriggers"] == true)
 		PEUpdateExperimentalText()
@@ -8950,10 +10114,110 @@ function ProEnchantersCreateTriggersFrame()
 		PEWarnBadWords("filter", ProEnchantersOptions.filteredwords)
 	end)
 
+	-- Wider with the corner at the bottom right: the word lists get the extra width. The height stays: the
+	-- lists sit at fixed places one under the other.
+	PEMakeResizable(TriggersFrame, { key = "Triggers", minW = 800, minH = 604, maxW = 1400, maxH = 604,
+		defaultW = 800, defaultH = 604,
+		onResize = function(_, width)
+			local extra = width - 800
+			for _, region in ipairs({ FilteredScrollBg, ExpScrollBg, TriggerScrollBg, ExpTrigScrollBg, InvScrollBg }) do
+				region:SetWidth(610 + extra)
+			end
+			for _, region in ipairs({ FilteredScrollFrame, scrollChild, ExpScrollFrame, expScrollChild, TriggerScrollFrame,
+				scrollChild2, ExpTrigScrollFrame, expTrigChild, InvScrollFrame, scrollChild3 }) do
+				region:SetWidth(602 + extra)
+			end
+			ExpFiltersText:SetWidth(595 + extra)
+			ExpTrigText:SetWidth(595 + extra)
+			for _, fs in ipairs({ ExpFiltersText, ExpTrigText }) do
+				for _, piece in ipairs(fs.pePieces or {}) do
+					piece:SetWidth(595 + extra)
+				end
+				PERefitLongText(fs) -- a new width wraps to a new height
+			end
+		end })
+
 	return TriggersFrame
 end
 
 -- The read-only Experimental filters box in the Triggers and Filters window
+-- A text box holds at most about 30000 characters: the game cuts off the rest (a long "Not learned" list used to
+-- hide everything after it, like the crafted items). Long text is shown in pieces of up to PE_TEXT_PIECE
+-- characters, one under the other, cut after a ", " or a line break. fontString is the first piece; the others
+-- are made on its parent as needed and follow its width and font. The parent gets the height of them all.
+PE_TEXT_PIECE = 12000
+function PESetLongText(fontString, text, minHeight)
+    local parent = fontString:GetParent()
+    fontString.pePieces = fontString.pePieces or {}
+    local pieces = {}
+    text = text or ""
+    while #text > PE_TEXT_PIECE do
+        local cut
+        local i = PE_TEXT_PIECE
+        while i > PE_TEXT_PIECE / 2 do
+            local c = string.sub(text, i, i)
+            if c == "\n" or (c == " " and string.sub(text, i - 1, i - 1) == ",") then
+                cut = i
+                break
+            end
+            i = i - 1
+        end
+        cut = cut or PE_TEXT_PIECE
+        pieces[#pieces + 1] = string.sub(text, 1, cut - 1)
+        text = string.sub(text, cut + 1)
+    end
+    pieces[#pieces + 1] = text
+    fontString:SetText(pieces[1])
+    local height = fontString:GetStringHeight() or 0
+    local previous = fontString
+    for i = 2, math.max(#pieces, #fontString.pePieces + 1) do
+        local extra = fontString.pePieces[i - 1]
+        if pieces[i] then
+            if not extra then
+                extra = parent:CreateFontString(nil, "OVERLAY")
+                extra:SetFontObject(fontString:GetFontObject() or "GameFontHighlight")
+                extra:SetJustifyH("LEFT")
+                extra:SetJustifyV("TOP")
+                extra:SetWordWrap(true)
+                fontString.pePieces[i - 1] = extra
+            end
+            extra:ClearAllPoints()
+            extra:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, 0)
+            extra:SetWidth(fontString:GetWidth())
+            extra:SetText(pieces[i])
+            extra:Show()
+            height = height + (extra:GetStringHeight() or 0)
+            previous = extra
+        elseif extra then
+            extra:SetText("")
+            extra:Hide()
+        end
+    end
+    parent:SetHeight(math.max(minHeight or 45, height + 4))
+end
+
+-- Its parent's height again, after a change of width
+function PERefitLongText(fontString, minHeight)
+    local height = fontString:GetStringHeight() or 0
+    for _, extra in ipairs(fontString.pePieces or {}) do
+        if extra:IsShown() then
+            height = height + (extra:GetStringHeight() or 0)
+        end
+    end
+    fontString:GetParent():SetHeight(math.max(minHeight or 45, height + 4))
+end
+
+-- The whole text of a box shown with PESetLongText
+function PEGetLongText(fontString)
+    local parts = { fontString:GetText() or "" }
+    for _, extra in ipairs(fontString.pePieces or {}) do
+        if extra:IsShown() and (extra:GetText() or "") ~= "" then
+            parts[#parts + 1] = extra:GetText()
+        end
+    end
+    return table.concat(parts, "")
+end
+
 function PEUpdateExperimentalText()
 	local frame = ProEnchantersTriggersFrame
 	if not (frame and frame.ExpFiltersText) then
@@ -8961,7 +10225,11 @@ function PEUpdateExperimentalText()
 	end
 	local cityOn = ProEnchantersOptions["ExpCityFilters"] == true
 	local enchantOn = ProEnchantersOptions["ExpUnlearnedFilters"] == true
+	local profLinkOn = ProEnchantersOptions["ExpProfessionLinkFilter"] == true
 	local lines = {}
+	if profLinkOn then
+		table.insert(lines, ORANGE .. "Profession links:" .. ColorClose .. " trade:")
+	end
 	if frame.Relayout then
 		frame.Relayout()
 	end
@@ -8979,30 +10247,28 @@ function PEUpdateExperimentalText()
 					skip[key] = true
 				end
 				local list, covered = PEBuildLearnedTriggerPhrases(skip)
-				frame.ExpTrigText:SetText(ORANGE .. "Check Enchant Specific Triggers for favorited enchants, other learned (" ..
+				PESetLongText(frame.ExpTrigText, ORANGE .. "Check Enchant Specific Triggers for favorited enchants, other learned (" ..
 					covered .. " enchants):" .. ColorClose .. " " .. table.concat(list, ", "))
 			else
-				frame.ExpTrigText:SetText(ORANGE .. "Check Enchant Specific Triggers for favorited enchants (" ..
+				PESetLongText(frame.ExpTrigText, ORANGE .. "Check Enchant Specific Triggers for favorited enchants (" ..
 					#favorites .. " enchants)." .. ColorClose)
 			end
-			frame.expTrigChild:SetHeight(math.max(45, (frame.ExpTrigText:GetStringHeight() or 0) + 4))
 		elseif learnedOn then
 			PE_EXT_CACHE.checkedAt = nil
 			local triggers = PEGetExperimentalTriggers()
 			if #triggers.list == 0 then
-				frame.ExpTrigText:SetText(ORANGE .. "Learned:" .. ColorClose .. GREY ..
+				PESetLongText(frame.ExpTrigText, ORANGE .. "Learned:" .. ColorClose .. GREY ..
 					" no enchants known yet on this character." .. ColorClose)
 			else
-				frame.ExpTrigText:SetText(ORANGE .. "Learned (" .. triggers.covered .. " enchants):" .. ColorClose ..
+				PESetLongText(frame.ExpTrigText, ORANGE .. "Learned (" .. triggers.covered .. " enchants):" .. ColorClose ..
 					" " .. table.concat(triggers.list, ", "))
 			end
-			frame.expTrigChild:SetHeight(math.max(45, (frame.ExpTrigText:GetStringHeight() or 0) + 4))
 		else
-			frame.ExpTrigText:SetText("")
+			PESetLongText(frame.ExpTrigText, "")
 		end
 	end
 	if not cityOn and not enchantOn then
-		frame.ExpFiltersText:SetText("")
+		PESetLongText(frame.ExpFiltersText, table.concat(lines, "\n"))
 		return
 	else
 		PE_EXP_CACHE.checkedAt = nil -- the window always shows the current filters
@@ -9021,17 +10287,461 @@ function PEUpdateExperimentalText()
 			end
 		end
 		if enchantOn then
-			if #cache.enchantList == 0 then
+			-- the enchants not learned, then the Enchanting items whose recipe this character does not know
+			-- (filters only, never triggers), in one list: "Not learned (167 enchants / 82 craftables): ..."
+			local itemList = cache.itemList or {}
+			if #cache.enchantList == 0 and #itemList == 0 then
 				table.insert(lines, ORANGE .. "Not learned:" .. ColorClose .. GREY ..
 					" this character knows every enchant." .. ColorClose)
 			else
-				table.insert(lines, ORANGE .. "Not learned (" .. cache.covered .. " enchants):" .. ColorClose .. " " ..
-					table.concat(cache.enchantList, ", "))
+				local all = {}
+				for _, p in ipairs(cache.enchantList) do all[#all + 1] = p end
+				for _, p in ipairs(itemList) do all[#all + 1] = p end
+				table.insert(lines, ORANGE .. "Not learned (" .. cache.covered .. " enchants / " .. (cache.itemsCovered or 0) ..
+					" craftables):" .. ColorClose .. " " .. table.concat(all, ", "))
 			end
 		end
 	end
-	frame.ExpFiltersText:SetText(table.concat(lines, "\n"))
-	frame.expScrollChild:SetHeight(math.max(45, (frame.ExpFiltersText:GetStringHeight() or 0) + 4))
+	PESetLongText(frame.ExpFiltersText, table.concat(lines, "\n"))
+end
+
+-- Message Breakdown (Triggers and Filters > Breakdown): the same Player and message as the Test line, a Test
+-- button that works it out again, the overall result, and three boxes: every filter that says no, every trigger
+-- that hits, and the enchant the message names (see PEMessageBreakdown). It opens in the place of the Triggers and
+-- Filters window, as a page of it (like Question Triggers), with "< Back to Triggers and Filters" at the bottom.
+function ProEnchantersCreateBreakdownFrame()
+	local W, H = 800, 600
+	local frame = CreateFrame("Frame", "ProEnchantersBreakdownFrame", UIParent, "BackdropTemplate")
+	frame:SetFrameStrata("FULLSCREEN")
+	frame:SetSize(W, H)
+	frame:SetPoint("TOP", 0, -150)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", frame.StartMoving)
+	frame:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+	end)
+	frame:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+	frame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+	frame:Hide()
+
+	local bgTexture = frame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
+	bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	local titleBg = frame:CreateTexture(nil, "BACKGROUND")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+	local titleHeader = frame:CreateFontString(nil, "OVERLAY")
+	titleHeader:SetFontObject(UIFontBasic)
+	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
+	titleHeader:SetText("Pro Enchanters Settings  >  Triggers and Filters  >  Breakdown")
+
+	-- Player and message, as in the Triggers and Filters window
+	local function editBox(width, labelText, x)
+		local bg = frame:CreateTexture(nil, "OVERLAY")
+		bg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+		bg:SetSize(width + 5, 25)
+		bg:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", x, -26)
+		local label = frame:CreateFontString(nil, "OVERLAY")
+		label:SetFontObject(UIFontBasic)
+		label:SetPoint("BOTTOM", bg, "TOP", 0, 2)
+		label:SetText(labelText)
+		local box = CreateFrame("EditBox", nil, frame)
+		box:SetSize(width, 20)
+		box:SetPoint("LEFT", bg, "LEFT", 5, 0)
+		box:SetAutoFocus(false)
+		box:EnableMouse(true)
+		box:SetFontObject("GameFontHighlight")
+		box:SetFont(peFontString, FontSize, "")
+		box:SetScript("OnEscapePressed", function(self)
+			self:ClearFocus()
+		end)
+		return box, bg
+	end
+	local playerBox, playerBg = editBox(130, "Player Name", 20)
+	playerBox:SetMaxLetters(40)
+	local msgBox, msgBg = editBox(500, "Test Message", 165)
+	msgBox:SetMaxLetters(255)
+	frame.playerBox, frame.msgBox = playerBox, msgBox
+
+	local testBg = frame:CreateTexture(nil, "OVERLAY")
+	testBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	testBg:SetSize(80, 25)
+	testBg:SetPoint("LEFT", msgBg, "RIGHT", 10, 0)
+	local testBtn = CreateFrame("Button", nil, frame)
+	testBtn:SetSize(80, 25)
+	testBtn:SetPoint("CENTER", testBg, "CENTER", 0, 0)
+	testBtn:SetText("Test")
+	testBtn:GetFontString():SetFont(peFontString, FontSize, "")
+	testBtn:SetNormalFontObject("GameFontHighlight")
+	testBtn:SetHighlightFontObject("GameFontNormal")
+	frame.testBtn = testBtn
+
+	-- the overall result
+	local resultText = frame:CreateFontString(nil, "OVERLAY")
+	resultText:SetFontObject(UIFontBasic)
+	resultText:SetPoint("TOPLEFT", playerBg, "BOTTOMLEFT", 0, -10)
+	resultText:SetWidth(W - 40)
+	resultText:SetJustifyH("LEFT")
+	resultText:SetWordWrap(true)
+	frame.resultText = resultText
+
+	-- a box with a header and a scrolling text
+	local function textBox(labelText, width, height, anchor, x, y)
+		local header = frame:CreateFontString(nil, "OVERLAY")
+		header:SetFontObject(UIFontBasic)
+		header:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
+		header:SetText(labelText)
+		local bg = frame:CreateTexture(nil, "OVERLAY")
+		bg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+		bg:SetSize(width, height)
+		bg:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
+		local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", bg, "TOPLEFT", 4, -4)
+		scroll:SetSize(width - 28, height - 8)
+		local child = CreateFrame("Frame", nil, scroll)
+		child:SetSize(width - 28, height - 8)
+		scroll:SetScrollChild(child)
+		local scrollBar = scroll.ScrollBar
+		if scrollBar then
+			if scrollBar.GetThumbTexture and scrollBar:GetThumbTexture() then
+				scrollBar:GetThumbTexture():SetTexture(nil)
+			end
+			for _, button in ipairs({ scrollBar.ScrollUpButton, scrollBar.ScrollDownButton }) do
+				if button then
+					for _, getter in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+						local tex = button[getter] and button[getter](button)
+						if tex then tex:SetTexture(nil) end
+					end
+				end
+			end
+		end
+		local text = child:CreateFontString(nil, "OVERLAY")
+		text:SetFontObject("GameFontHighlight")
+		text:SetPoint("TOPLEFT", child, "TOPLEFT", 2, -2)
+		text:SetWidth(width - 34)
+		text:SetJustifyH("LEFT")
+		text:SetJustifyV("TOP")
+		text:SetWordWrap(true)
+		text.scroll, text.boxHeight = scroll, height - 8
+		return text, bg
+	end
+	local half = math.floor((W - 50) / 2)
+	local filtersText, filtersBg = textBox("Filters (every one that says no)", half, 170, playerBg, 0, -72)
+	local triggersText = textBox("Triggers (every one that hits)", half, 170, playerBg, half + 10, -72)
+	local enchantText = textBox("Enchant in the message", W - 40, 220, filtersBg, 0, -180)
+	frame.filtersText, frame.triggersText, frame.enchantText = filtersText, triggersText, enchantText
+
+	function frame.Refresh()
+		local b = PEMessageBreakdown(msgBox:GetText(), playerBox:GetText())
+		resultText:SetText(ORANGE .. "Result:" .. ColorClose .. " " .. b.result)
+		for _, pair in ipairs({ { filtersText, b.filters }, { triggersText, b.triggers }, { enchantText, b.enchant } }) do
+			PESetLongText(pair[1], table.concat(pair[2], "\n"), pair[1].boxHeight)
+			pair[1].scroll:SetVerticalScroll(0)
+		end
+	end
+	testBtn:SetScript("OnClick", function()
+		msgBox:ClearFocus()
+		playerBox:ClearFocus()
+		frame.Refresh()
+	end)
+	msgBox:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+		frame.Refresh()
+	end)
+	playerBox:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+		frame.Refresh()
+	end)
+
+	-- opened from the Triggers and Filters window with its Player and message, in its place
+	function frame.Open(player, msg)
+		playerBox:SetText(player or "")
+		msgBox:SetText(msg or "")
+		msgBox:SetCursorPosition(0)
+		local from = ProEnchantersTriggersFrame
+		local left, top = from and from:GetLeft(), from and from:GetTop()
+		if left and top then
+			frame:ClearAllPoints()
+			frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+		end
+		frame:Show()
+		if from then
+			from:Hide()
+		end
+		frame.Refresh()
+	end
+	-- back to Triggers and Filters, in the same place
+	function frame.Back()
+		local back = ProEnchantersTriggersFrame
+		local left, top = frame:GetLeft(), frame:GetTop()
+		frame:Hide()
+		if back then
+			if left and top then
+				back:ClearAllPoints()
+				back:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+			end
+			back:Show()
+		end
+	end
+
+	local closeBg = frame:CreateTexture(nil, "OVERLAY")
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	closeBg:SetHeight(24)
+	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+	local backButton = CreateFrame("Button", nil, frame)
+	backButton:SetSize(200, 25)
+	backButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
+	backButton:SetText("< Back to Triggers and Filters")
+	backButton:GetFontString():SetFont(peFontString, FontSize, "")
+	backButton:SetNormalFontObject("GameFontHighlight")
+	backButton:SetHighlightFontObject("GameFontNormal")
+	backButton:SetScript("OnClick", function()
+		frame.Back()
+	end)
+	frame.backButton = backButton
+	return frame
+end
+
+-- High Value Enchants window (Settings > Trades & Enchants > Tag high value enchants): type part of an
+-- enchant's name, pick it, and it is listed below with an x to take it off again
+function ProEnchantersCreateHighValueFrame()
+	local W, H = 800, 360
+	local HighValueFrame = CreateFrame("Frame", "ProEnchantersHighValueFrame", UIParent, "BackdropTemplate")
+	HighValueFrame:SetFrameStrata("FULLSCREEN")
+	HighValueFrame:SetSize(W, H)
+	HighValueFrame:SetPoint("TOP", 0, -300)
+	HighValueFrame:SetMovable(true)
+	HighValueFrame:EnableMouse(true)
+	HighValueFrame:RegisterForDrag("LeftButton")
+	HighValueFrame:SetScript("OnDragStart", HighValueFrame.StartMoving)
+	HighValueFrame:SetScript("OnDragStop", function()
+		HighValueFrame:StopMovingOrSizing()
+	end)
+	HighValueFrame:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+	HighValueFrame:SetBackdropBorderColor(unpack(BorderColorOpaque))
+	HighValueFrame:Hide()
+
+	local bgTexture = HighValueFrame:CreateTexture(nil, "BACKGROUND")
+	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
+	bgTexture:SetPoint("TOPLEFT", HighValueFrame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", HighValueFrame, "BOTTOMRIGHT", 0, 0)
+
+	local titleBg = HighValueFrame:CreateTexture(nil, "BACKGROUND")
+	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", HighValueFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", HighValueFrame, "TOPRIGHT", 0, 0)
+
+	local titleHeader = HighValueFrame:CreateFontString(nil, "OVERLAY")
+	titleHeader:SetFontObject(UIFontBasic)
+	titleHeader:SetPoint("TOP", titleBg, "TOP", 0, -8)
+	titleHeader:SetText("Pro Enchanters High Value Enchants")
+
+	local instructions = HighValueFrame:CreateFontString(nil, "OVERLAY")
+	instructions:SetFontObject(UIFontBasic)
+	instructions:SetPoint("TOP", titleBg, "BOTTOM", 0, -5)
+	instructions:SetWidth(W - 60)
+	instructions:SetText(
+		"Tag enchants that are worth asking more for, like ones with an expensive recipe or expensive mats." ..
+		"\nTagged enchants get a gold coin on their buttons in the Enchants window and the trade window, and a line in their tooltips." ..
+		"\nThe list is shared by all your characters.")
+
+	-- the box to add one
+	local addHeader = HighValueFrame:CreateFontString(nil, "OVERLAY")
+	addHeader:SetFontObject(UIFontBasic)
+	addHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -82)
+	addHeader:SetText("Add enchant:")
+
+	local addBoxBg = HighValueFrame:CreateTexture(nil, "OVERLAY")
+	addBoxBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	addBoxBg:SetSize(310, 22)
+	addBoxBg:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 130, -76)
+
+	local addBox = CreateFrame("EditBox", nil, HighValueFrame)
+	addBox:SetSize(300, 20)
+	addBox:SetPoint("LEFT", addBoxBg, "LEFT", 5, 0)
+	addBox:SetAutoFocus(false)
+	addBox:SetMultiLine(false)
+	addBox:EnableMouse(true)
+	addBox:SetFontObject("GameFontHighlight")
+	addBox:SetFont(peFontString, FontSize, "")
+	addBox.searchAll = true -- any enchant, learned or not (the list is for all your characters)
+	HighValueFrame.addBox = addBox
+
+	local addHint = HighValueFrame:CreateFontString(nil, "OVERLAY")
+	addHint:SetFontObject(UIFontBasic)
+	addHint:SetPoint("LEFT", addBoxBg, "RIGHT", 10, 0)
+	addHint:SetText(GREY .. "Type part of its name, then pick it from the list" .. ColorClose)
+
+	local suggest = ProEnchantersEnchantSuggestFrame or PECreateEnchantSuggestFrame()
+	HighValueFrame:HookScript("OnHide", function()
+		if suggest and suggest.owner == addBox then
+			suggest:Hide()
+		end
+	end)
+	addBox:SetScript("OnTextChanged", function(self, userInput)
+		if userInput and self:HasFocus() and suggest then
+			suggest.ShowFor(self)
+		end
+	end)
+	addBox:SetScript("OnEditFocusGained", function(self)
+		if suggest and self:GetText() ~= "" then
+			suggest.ShowFor(self)
+		end
+	end)
+	addBox:SetScript("OnEditFocusLost", function(self)
+		C_Timer.After(0.2, function()
+			if suggest and suggest.owner == self and not self:HasFocus() and suggest:IsMouseOver() ~= true then
+				suggest:Hide()
+			end
+		end)
+	end)
+	addBox:SetScript("OnEnterPressed", function(self)
+		-- Enter: the first enchant in the list
+		local keys = PESearchLearnedEnchants(self:GetText(), 1, true)
+		if keys[1] and self:GetText() ~= "" then
+			PESetHighValueEnchant(keys[1], true)
+			self:SetText("")
+		end
+		if suggest then
+			suggest:Hide()
+		end
+		self:ClearFocus()
+	end)
+	addBox:SetScript("OnEscapePressed", function(self)
+		if suggest then
+			suggest:Hide()
+		end
+		self:ClearFocus()
+	end)
+	addBox.onPick = function(key)
+		PESetHighValueEnchant(key, true)
+		addBox:SetText("")
+	end
+
+	-- the list
+	local listHeader = HighValueFrame:CreateFontString(nil, "OVERLAY")
+	listHeader:SetFontObject(UIFontBasic)
+	listHeader:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 30, -112)
+	listHeader:SetText("High value:")
+
+	local listBg = HighValueFrame:CreateTexture(nil, "OVERLAY")
+	listBg:SetSize(610, 190)
+	listBg:SetColorTexture(unpack(MainWindowBackgroundTrans))
+	listBg:SetPoint("TOPLEFT", titleBg, "TOPLEFT", 130, -106)
+
+	local listScroll = CreateFrame("ScrollFrame", "ProEnchantersHighValueScrollFrame", HighValueFrame, "UIPanelScrollFrameTemplate")
+	listScroll:SetSize(602, 182)
+	listScroll:SetPoint("TOPLEFT", listBg, "TOPLEFT", 4, -4)
+	local listChild = CreateFrame("Frame", nil, listScroll)
+	listChild:SetSize(602, 182)
+	listScroll:SetScrollChild(listChild)
+	local scrollBar = listScroll.ScrollBar
+	if scrollBar then
+		if scrollBar.GetThumbTexture and scrollBar:GetThumbTexture() then
+			scrollBar:GetThumbTexture():SetTexture(nil)
+		end
+		for _, button in ipairs({ scrollBar.ScrollUpButton, scrollBar.ScrollDownButton }) do
+			if button then
+				for _, getter in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+					local tex = button[getter] and button[getter](button)
+					if tex then tex:SetTexture(nil) end
+				end
+			end
+		end
+	end
+
+	local emptyText = listChild:CreateFontString(nil, "OVERLAY")
+	emptyText:SetFontObject(UIFontBasic)
+	emptyText:SetPoint("TOPLEFT", listChild, "TOPLEFT", 6, -6)
+	emptyText:SetText(GREY .. "No high value enchants yet. Add one above." .. ColorClose)
+
+	local ROW = 22
+	HighValueFrame.rows = {}
+	local function makeRow(i)
+		local row = CreateFrame("Frame", nil, listChild)
+		row:SetSize(590, ROW)
+		row:SetPoint("TOPLEFT", listChild, "TOPLEFT", 0, -(i - 1) * ROW)
+		local coin = row:CreateTexture(nil, "OVERLAY")
+		coin:SetTexture(PE_HIGH_VALUE_ICON)
+		coin:SetSize(12, 12)
+		coin:SetPoint("LEFT", row, "LEFT", 6, 0)
+		local name = row:CreateFontString(nil, "OVERLAY")
+		name:SetFontObject(UIFontBasic)
+		name:SetPoint("LEFT", coin, "RIGHT", 6, 0)
+		name:SetWidth(520)
+		name:SetJustifyH("LEFT")
+		name:SetWordWrap(false)
+		row.name = name
+		local remove = CreateFrame("Button", nil, row)
+		remove:SetSize(20, 20)
+		remove:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+		remove:SetText("x")
+		remove:SetNormalFontObject("GameFontHighlight")
+		remove:SetHighlightFontObject("GameFontNormal")
+		remove:SetScript("OnClick", function()
+			if row.key then
+				PESetHighValueEnchant(row.key, false)
+			end
+		end)
+		remove:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText("Remove")
+			GameTooltip:Show()
+		end)
+		remove:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+		row.remove = remove
+		HighValueFrame.rows[i] = row
+		return row
+	end
+
+	function HighValueFrame.Refresh()
+		local keys = PEHighValueEnchantKeys()
+		for i, key in ipairs(keys) do
+			local row = HighValueFrame.rows[i] or makeRow(i)
+			local info = CombinedEnchants[key]
+			row.key = key
+			row.name:SetText(info.name .. GREY .. tostring(info.stats or "") .. ColorClose)
+			row:Show()
+		end
+		for i = #keys + 1, #HighValueFrame.rows do
+			HighValueFrame.rows[i].key = nil
+			HighValueFrame.rows[i]:Hide()
+		end
+		emptyText:SetShown(#keys == 0)
+		listChild:SetHeight(math.max(182, #keys * ROW))
+	end
+	HighValueFrame:HookScript("OnShow", HighValueFrame.Refresh)
+	HighValueFrame.Refresh()
+
+	local closeBg = HighValueFrame:CreateTexture(nil, "OVERLAY")
+	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
+	closeBg:SetHeight(24)
+	closeBg:SetPoint("BOTTOMLEFT", HighValueFrame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", HighValueFrame, "BOTTOMRIGHT", -1, 1)
+
+	local closeButton = CreateFrame("Button", nil, HighValueFrame)
+	closeButton:SetSize(50, 25)
+	closeButton:SetPoint("BOTTOMLEFT", closeBg, "BOTTOMLEFT", 10, 0)
+	closeButton:SetText("Close")
+	local closeButtonText = closeButton:GetFontString()
+	closeButtonText:SetFont(peFontString, FontSize, "")
+	closeButton:SetNormalFontObject("GameFontHighlight")
+	closeButton:SetHighlightFontObject("GameFontNormal")
+	closeButton:SetScript("OnClick", function()
+		HighValueFrame:Hide()
+		ProEnchantersOptionsFrame:Show()
+	end)
+
+	return HighValueFrame
 end
 
 -- Ignored Players window: one box of player names, separated by commas
@@ -9056,13 +10766,14 @@ function ProEnchantersCreateIgnoredPlayersFrame()
 
 	local bgTexture = IgnoredFrame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
-	bgTexture:SetSize(800, 335)
-	bgTexture:SetPoint("TOP", IgnoredFrame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", IgnoredFrame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", IgnoredFrame, "BOTTOMRIGHT", 0, 0)
 
 	local titleBg = IgnoredFrame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
-	titleBg:SetSize(800, 25)
-	titleBg:SetPoint("TOP", IgnoredFrame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", IgnoredFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", IgnoredFrame, "TOPRIGHT", 0, 0)
 
 	local titleHeader = IgnoredFrame:CreateFontString(nil, "OVERLAY")
 	titleHeader:SetFontObject(UIFontBasic)
@@ -9172,8 +10883,9 @@ function ProEnchantersCreateIgnoredPlayersFrame()
 
 	local closeBg = IgnoredFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
-	closeBg:SetSize(800 - 2, 24)
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", IgnoredFrame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", IgnoredFrame, "BOTTOMRIGHT", -1, 1)
 
 	local closeButton = CreateFrame("Button", nil, IgnoredFrame)
 	closeButton:SetSize(50, 25)
@@ -9203,6 +10915,20 @@ function ProEnchantersCreateIgnoredPlayersFrame()
 		PESetIgnoredPlayersFromText(IgnoredEditBox:GetText())
 		IgnoredEditBox:ClearFocus()
 	end)
+
+	-- Wider and taller with the corner at the bottom right: the list of ignored players gets the room,
+	-- the two checkboxes and their note stay under it
+	useGilCb:ClearAllPoints()
+	useGilCb:SetPoint("TOPLEFT", IgnoredScrollBg, "BOTTOMLEFT", -4, -6)
+	PEMakeResizable(IgnoredFrame, { key = "IgnoredPlayers", minW = 800, minH = 360, maxW = 1400, maxH = 1000,
+		defaultW = 800, defaultH = 360,
+		onResize = function(_, width, height)
+			local extraW, extraH = width - 800, height - 360
+			IgnoredScrollBg:SetSize(610 + extraW, 110 + extraH)
+			IgnoredScrollFrame:SetSize(602 + extraW, 102 + extraH)
+			scrollChild:SetWidth(602 + extraW)
+			gilNamesText:SetWidth(610 + extraW)
+		end })
 
 	return IgnoredFrame
 end
@@ -9296,7 +11022,7 @@ function PECreateEnchantSuggestFrame()
 		list.buttons[i] = button
 	end
 	function list.ShowFor(box)
-		local keys = PESearchLearnedEnchants(box:GetText(), PE_SPECIFIC_SUGGEST_MAX)
+		local keys = PESearchLearnedEnchants(box:GetText(), PE_SPECIFIC_SUGGEST_MAX, box.searchAll)
 		if #keys == 0 then
 			list:Hide()
 			return
@@ -9355,6 +11081,7 @@ end
 -- Whispers are capped at 255 characters: warn when the message, filled in, would be longer
 function PEWarnEnchantTriggerLength(message, key)
 	local filled = PEFillEnchantTriggerMessage(message, "Longername Lastname", key)
+	if PEPlainChatLinks then filled = PEPlainChatLinks(filled) end -- as it will be sent (plain text settings)
 	if string.len(filled) > 255 then
 		print(YELLOW .. "Pro Enchanters: the message for " .. CombinedEnchants[key].name .. " is " ..
 			string.len(filled) .. " characters once filled in, whispers stop at 255. Shorten it a little." .. ColorClose)
@@ -9390,13 +11117,14 @@ function ProEnchantersCreateEnchantTriggersFrame()
 
 	local bgTexture = frame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque))
-	bgTexture:SetSize(W, H - 25)
-	bgTexture:SetPoint("TOP", frame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
 
 	local titleBg = frame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque))
-	titleBg:SetSize(W, 25)
-	titleBg:SetPoint("TOP", frame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
 
 	local titleHeader = frame:CreateFontString(nil, "OVERLAY")
 	titleHeader:SetFontObject(UIFontBasic)
@@ -9501,18 +11229,19 @@ function ProEnchantersCreateEnchantTriggersFrame()
 	local existingHeader = frame:CreateFontString(nil, "OVERLAY")
 	existingHeader:SetFontObject(UIFontBasic)
 	existingHeader:SetPoint("TOPLEFT", frame, "TOPLEFT", 15, headerY - 52)
-	existingHeader:SetText("Existing Enchant Triggers (Enter saves a line, clearing its enchant and trigger words or X removes it)")
+	existingHeader:SetText("Existing Enchant Triggers (Enter saves a line; clearing its enchant and trigger words, or X, removes it)")
 
 	-- Scroll frame for the saved lines
 	local scrollTop = headerY - 70
 	local scrollHeight = H + scrollTop - 30
 	local scrollFrame = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-	scrollFrame:SetSize(W - 25, scrollHeight)
 	scrollFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, scrollTop)
+	scrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -24, 30)
 	local scrollBg = frame:CreateTexture(nil, "ARTWORK")
 	scrollBg:SetColorTexture(unpack(ButtonDisabled))
-	scrollBg:SetSize(20, scrollHeight)
+	scrollBg:SetWidth(20)
 	scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, scrollTop)
+	scrollBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 30)
 	local scrollBar = scrollFrame.ScrollBar
 	if scrollBar then
 		local thumb = scrollBar.GetThumbTexture and scrollBar:GetThumbTexture()
@@ -9680,7 +11409,7 @@ function ProEnchantersCreateEnchantTriggersFrame()
 		if PEFavoriteTriggersOn() then
 			PE_FAV_TRIGGER_CACHE.checkedAt = nil
 			local cache = PEGetFavoriteTriggers()
-			local lines = { ORANGE .. "Generated for your favorite enchants (Experimental, read only, default message)." ..
+			local lines = { ORANGE .. "Generated for your favorite enchants (read only, default message)." ..
 				" To change one, add your own line for it above:" .. ColorClose }
 			for _, row in ipairs(cache.rows) do
 				local words = #row.triggers > 0 and table.concat(row.triggers, ", ")
@@ -9702,7 +11431,7 @@ function ProEnchantersCreateEnchantTriggersFrame()
 		else
 			generatedText:Hide()
 		end
-		scrollChild:SetHeight(math.max(scrollHeight, used))
+		scrollChild:SetHeight(math.max(scrollFrame:GetHeight() or scrollHeight, used))
 	end
 
 	-- Adds the new line. Returns true when added.
@@ -9757,8 +11486,9 @@ function ProEnchantersCreateEnchantTriggersFrame()
 	-- Bottom bar
 	local closeBg = frame:CreateTexture(nil, "OVERLAY")
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque))
-	closeBg:SetSize(W - 2, 24)
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
 
 	local backButton = CreateFrame("Button", nil, frame)
 	backButton:SetSize(200, 25)
@@ -9783,6 +11513,18 @@ function ProEnchantersCreateEnchantTriggersFrame()
 		newTrig:SetText("")
 		frame.Refresh()
 	end)
+
+	-- Wider and taller with the corner at the bottom right: the list of enchant triggers gets the room
+	PEMakeResizable(frame, { key = "EnchantTriggers", minW = W, minH = 330, maxW = 1400, maxH = 1200,
+		defaultW = W, defaultH = H,
+		onResize = function(_, width)
+			instructions:SetWidth(width - 40)
+			scrollChild:SetWidth(width - 25)
+			generatedText:SetWidth(width - 70)
+			if frame:IsShown() then
+				frame.Refresh()
+			end
+		end })
 
 	return frame
 end
@@ -9849,14 +11591,15 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	-- Create a full background texture
 	local bgTexture = frame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(800, 325)
-	bgTexture:SetPoint("TOP", frame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
 
 	-- Create a title background
 	local titleBg = frame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(800, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", frame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
 
 	-- Create a title for Options
 	local titleHeader = frame:CreateFontString(nil, "OVERLAY")
@@ -9868,14 +11611,15 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	-- Scroll frame setup...
 	local WhisperTriggerScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersOptionsScrollFrame", frame,
 		"UIPanelScrollFrameTemplate")
-	WhisperTriggerScrollFrame:SetSize(775, 300)
 	WhisperTriggerScrollFrame:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 1, 0)
+	WhisperTriggerScrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -25, 25)
 
 	--Create a scroll background
 	local scrollBg = frame:CreateTexture(nil, "ARTWORK")
 	scrollBg:SetColorTexture(unpack(ButtonDisabled)) -- Set RGBA values for your preferred color and alpha
-	scrollBg:SetSize(20, 300)                     -- Adjust size as needed
+	scrollBg:SetWidth(20)
 	scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -25)
+	scrollBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 25)
 
 	-- Access the Scroll Bar
 	local scrollBar = WhisperTriggerScrollFrame.ScrollBar
@@ -9944,13 +11688,13 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	InstructionsHeader:SetFontObject(UIFontBasic)
 	InstructionsHeader:SetPoint("TOP", ScrollChild, "TOP", 0, -10)
 	InstructionsHeader:SetText(DARKORANGE ..
-		"Add !commands and their responses below, hit enter on a line to save the line.\nBoth lines must have information. Commands do have to start with a ! to work.\nResponses need to be under 256 characters to fit within WoW's character limitations, character counter is on the right beside each line.\nYou can include item links in your message by adding the items ID encased in [], example: [11083] will return as Soul Dust (max 5 item links in a message)\nLook up item ID's on wowhead, soul dust as an example: https://www.wowhead.com/classic/item=" ..
+		"Add !commands and their responses below, hit enter on a line to save the line.\nBoth lines must have information. Commands do have to start with a ! to work.\nResponses need to be under 256 characters to fit within WoW's character limitations, character counter is on the right beside each line.\nYou can include item links in your message by adding the item's ID encased in [], example: [11083] will return as Soul Dust (max 5 item links in a message)\nLook up item IDs on Wowhead, soul dust as an example: https://www.wowhead.com/classic/item=" ..
 		ColorClose ..
 		YELLOWGREEN ..
 		11083 ..
 		ColorClose ..
 		DARKORANGE ..
-		"/soul-dust\nTo modify a command, change either its command box and hit enter or its response box and hit enter.\nTo delete a line, delete BOTH fields before hitting enter, blank commands with blank responses are removed.\nPlayer's can also whisper you for the required mats by whispering you the !enchant, it must match the enchant name exactly.\nExample - Player whispers: !enchant boots - stamina" ..
+		"/soul-dust\nTo modify a command, change either its command box and hit enter or its response box and hit enter.\nTo delete a line, delete BOTH fields before hitting enter, blank commands with blank responses are removed.\nPlayers can also whisper you for the required mats by whispering you the !enchant, it must match the enchant name exactly.\nExample - Player whispers: !enchant boots - stamina" ..
 		ColorClose)
 
 	-- Create a reset button at the bottom
@@ -9968,13 +11712,13 @@ function ProEnchantersCreateWhisperTriggersFrame()
 			hideButtonStatus = false
 			hideButton:SetText(GRAY .. "Hide Instructions" .. ColorClose)
 			InstructionsHeader:SetText(DARKORANGE ..
-				"Add !commands and their responses below, hit enter on a line to save the line.\nBoth lines must have information. Commands do have to start with a ! to work.\nResponses need to be under 250 characters to fit within WoW's character limitations, character counter is on the right beside each line.\nYou can include item links in your message by adding the items ID encased in [], example: [11083] will return as Soul Dust (max 5 item links in a message)\nLook up item ID's on wowhead, soul dust as an example: https://www.wowhead.com/classic/item=" ..
+				"Add !commands and their responses below, hit enter on a line to save the line.\nBoth lines must have information. Commands do have to start with a ! to work.\nResponses need to be under 250 characters to fit within WoW's character limitations, character counter is on the right beside each line.\nYou can include item links in your message by adding the item's ID encased in [], example: [11083] will return as Soul Dust (max 5 item links in a message)\nLook up item IDs on Wowhead, soul dust as an example: https://www.wowhead.com/classic/item=" ..
 				ColorClose ..
 				YELLOWGREEN ..
 				11083 ..
 				ColorClose ..
 				DARKORANGE ..
-				"/soul-dust\nTo modify a command, change either its command box and hit enter or its response box and hit enter.\nTo delete a line, delete BOTH fields before hitting enter, blank commands with blank responses are removed.\nPlayer's can also whisper you for the required mats by whispering you the !enchant, it must match the enchant name exactly.\nExample - Player whispers: !enchant boots - stamina" ..
+				"/soul-dust\nTo modify a command, change either its command box and hit enter or its response box and hit enter.\nTo delete a line, delete BOTH fields before hitting enter, blank commands with blank responses are removed.\nPlayers can also whisper you for the required mats by whispering you the !enchant, it must match the enchant name exactly.\nExample - Player whispers: !enchant boots - stamina" ..
 				ColorClose)
 		elseif hideButtonStatus == false then
 			hideButtonStatus = true
@@ -10016,7 +11760,7 @@ function ProEnchantersCreateWhisperTriggersFrame()
 
 				-- Create Cmd Box
 				local msgBox = CreateFrame("EditBox", "msgBox" .. i, ScrollChild, "InputBoxTemplate")
-				msgBox:SetSize(550, 20)
+				msgBox:SetSize(550 + math.max((frame:GetWidth() or 800) - 800, 0), 20) -- wider with the window
 				msgBox:SetPoint("TOPLEFT", cmdBox, "TOPRIGHT", 20, 0)
 				msgBox:SetAutoFocus(false)
 				msgBox:SetFontObject("GameFontHighlight")
@@ -10220,8 +11964,9 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	-- Create a close button background
 	local closeBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(800 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
 
 
 	-- Create a reset button at the bottom
@@ -10285,6 +12030,21 @@ function ProEnchantersCreateWhisperTriggersFrame()
 	frame:SetScript("OnHide", function()
 		-- Stuff
 	end)
+
+	-- Wider and taller with the corner at the bottom right: the response boxes get the extra width and the
+	-- list of !commands the extra height
+	PEMakeResizable(frame, { key = "WhisperCommands", minW = 800, minH = 250, maxW = 1400, maxH = 1200,
+		defaultW = 800, defaultH = 350,
+		onResize = function(_, width)
+			local responseWidth = 550 + (width - 800)
+			msgBoxMain:SetWidth(responseWidth)
+			for index = 1, #(ProEnchantersOptions.whispertriggers or {}) + 5 do
+				local box = _G["msgBox" .. index]
+				if box then
+					box:SetWidth(responseWidth)
+				end
+			end
+		end })
 
 	return frame
 end
@@ -10429,7 +12189,7 @@ function ProEnchantersCreateImportFrame()
 			hideButtonStatus = false
 			hideButton:SetText(GRAY .. "Hide Instructions" .. ColorClose)
 			InstructionsHeader:SetText(DARKORANGE ..
-				"Copy the text below and save it to a file for exporting.\nAdd or replace the text below and hit import to bulk change commands.\nFormat needs to stay the same where it is a '!command,response' and then a new line.\nThis will overwrite your commands so make sure you backup first by copying the text and saving it somewhere.\nUse Ctrl+A, Ctrl+C, and Ctrl+V to Select All, Copy, and Paste text into the box easily.\nPre-made import lists can be found on the Supporters discord channel: https://discord.gg/9CMhszeJfu" ..
+				"Copy the text below and save it to a file for exporting.\nAdd or replace the text below and hit import to bulk change commands.\nFormat needs to stay the same where it is a '!command,response' and then a new line.\nThis will overwrite your commands so make sure you back up first by copying the text and saving it somewhere.\nUse Ctrl+A, Ctrl+C, and Ctrl+V to Select All, Copy, and Paste text into the box easily.\nPre-made import lists can be found on the Supporters Discord channel: https://discord.gg/9CMhszeJfu" ..
 				ColorClose)
 		elseif hideButtonStatus == false then
 			hideButtonStatus = true
@@ -10581,14 +12341,15 @@ function ProEnchantersCreateGoldFrame()
 	-- Create a full background texture
 	local bgTexture = frame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(500, 575)
-	bgTexture:SetPoint("TOP", frame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
 
 	-- Create a title background
 	local titleBg = frame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(500, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", frame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
 
 	-- Create a title for Options
 	local titleHeader = frame:CreateFontString(nil, "OVERLAY")
@@ -10600,14 +12361,15 @@ function ProEnchantersCreateGoldFrame()
 	-- Scroll frame setup...
 	local GoldScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersGoldScrollFrame", frame,
 		"UIPanelScrollFrameTemplate")
-	GoldScrollFrame:SetSize(475, 550)
 	GoldScrollFrame:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 1, 0)
+	GoldScrollFrame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -25, 25)
 
 	--Create a scroll background
 	local scrollBg = frame:CreateTexture(nil, "ARTWORK")
 	scrollBg:SetColorTexture(unpack(ButtonDisabled)) -- Set RGBA values for your preferred color and alpha
-	scrollBg:SetSize(20, 550)                     -- Adjust size as needed
+	scrollBg:SetWidth(20)
 	scrollBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -25)
+	scrollBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 25)
 
 	-- Access the Scroll Bar
 	local scrollBar = GoldScrollFrame.ScrollBar
@@ -10676,13 +12438,14 @@ function ProEnchantersCreateGoldFrame()
 	InstructionsHeader:SetFontObject(UIFontBasic)
 	InstructionsHeader:SetPoint("TOP", ScrollChild, "TOP", 0, -10)
 	InstructionsHeader:SetText(DARKORANGE ..
-		"Gold traded to your by players while you have the add-on window open.\nThis number may be slightly inaccurate but should give a rough idea\nof how much gold has been made while enchanting." ..
+		"Gold traded to you by players while you have the add-on window open.\nThis number may be slightly inaccurate but should give a rough idea\nof how much gold has been made while enchanting." ..
 		ColorClose)
 
 
 
 	-- Create Cmd Box
 	local goldLogEditBox = CreateFrame("EditBox", "cmdBoxMain", ScrollChild)
+	frame.goldLogEditBox = goldLogEditBox -- 15.2.4: for the language packs (a read-only log, translated like the GPH tracker)
 	goldLogEditBox:SetSize(450, 525)
 	goldLogEditBox:SetPoint("TOP", ScrollChild, "TOP", 0, -65)
 	goldLogEditBox:SetAutoFocus(false)
@@ -10711,8 +12474,9 @@ function ProEnchantersCreateGoldFrame()
 	-- Create a close button background
 	local closeBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(500 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
 
 
 	local closeButton = CreateFrame("Button", nil, frame)
@@ -10794,6 +12558,14 @@ function ProEnchantersCreateGoldFrame()
 		nextButton:SetText("Load Top 100")
 		loadFlag = "first"
 	end)
+
+	-- Wider and taller with the corner at the bottom right: the log gets the room
+	PEMakeResizable(frame, { key = "GoldLog", minW = 500, minH = 300, maxW = 1400, maxH = 1200,
+		defaultW = 500, defaultH = 600,
+		onResize = function(_, width, height)
+			ScrollChild:SetSize(width - 25, math.max(550, height - 50))
+			goldLogEditBox:SetSize(width - 50, math.max(525, height - 75))
+		end })
 
 	return frame
 end
@@ -11061,14 +12833,15 @@ function ProEnchantersCreateMsgLogFrame()
 	-- Create a full background texture
 	local bgTexture = MsgLogFrame:CreateTexture(nil, "BACKGROUND")
 	bgTexture:SetColorTexture(.1, .1, .1, .99)--unpack(SettingsWindowBackgroundOpaque)) -- Set RGBA values for your preferred color and alpha
-	bgTexture:SetSize(450, 325)
-	bgTexture:SetPoint("TOP", MsgLogFrame, "TOP", 0, -25)
+	bgTexture:SetPoint("TOPLEFT", MsgLogFrame, "TOPLEFT", 0, -25)
+	bgTexture:SetPoint("BOTTOMRIGHT", MsgLogFrame, "BOTTOMRIGHT", 0, 0)
 
 	-- Create a title background
 	local titleBg = MsgLogFrame:CreateTexture(nil, "BACKGROUND")
 	titleBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	titleBg:SetSize(450, 25)                        -- Adjust size as needed
-	titleBg:SetPoint("TOP", MsgLogFrame, "TOP", 0, 0)
+	titleBg:SetHeight(25)
+	titleBg:SetPoint("TOPLEFT", MsgLogFrame, "TOPLEFT", 0, 0)
+	titleBg:SetPoint("TOPRIGHT", MsgLogFrame, "TOPRIGHT", 0, 0)
 
 	-- Create a title for Options
 	local titleHeader3 = MsgLogFrame:CreateFontString(nil, "OVERLAY")
@@ -11080,14 +12853,15 @@ function ProEnchantersCreateMsgLogFrame()
 	-- Scroll frame setup...
 	local MsgLogScrollFrame = CreateFrame("ScrollFrame", "ProEnchantersMsgLogScrollFrame", MsgLogFrame,
 		"UIPanelScrollFrameTemplate")
-	MsgLogScrollFrame:SetSize(425, 300)
-	MsgLogScrollFrame:SetPoint("TOP", titleBg, "BOTTOM", -12, 0)
+	MsgLogScrollFrame:SetPoint("TOPLEFT", titleBg, "BOTTOMLEFT", 0, 0)
+	MsgLogScrollFrame:SetPoint("BOTTOMRIGHT", MsgLogFrame, "BOTTOMRIGHT", -25, 25)
 
 	-- Create a scroll background
 	local scrollBg = MsgLogFrame:CreateTexture(nil, "ARTWORK")
 	scrollBg:SetColorTexture(unpack(ButtonDisabled)) -- Set RGBA values for your preferred color and alpha
-	scrollBg:SetSize(20, 300)                     -- Adjust size as needed
+	scrollBg:SetWidth(20)
 	scrollBg:SetPoint("TOPRIGHT", MsgLogFrame, "TOPRIGHT", 0, -25)
+	scrollBg:SetPoint("BOTTOMRIGHT", MsgLogFrame, "BOTTOMRIGHT", 0, 25)
 
 	-- Access the Scroll Bar
 	local scrollBar = MsgLogScrollFrame.ScrollBar
@@ -11193,7 +12967,8 @@ function ProEnchantersCreateMsgLogFrame()
 				local hlInfo = param2 -- info = msgtype
 				local customerName = param3 -- name
 				-- print("rightclicked")
-				local scale = UIParent:GetEffectiveScale()
+				-- in the menu's own units (Window scale), so it opens at the mouse whatever the scale
+				local scale = ProEnchantersMsgLogContextFrame.frame:GetEffectiveScale()
 				local x, y = GetCursorPosition()
 				x = x / scale
 				y = y / scale
@@ -11264,8 +13039,9 @@ function ProEnchantersCreateMsgLogFrame()
 	-- Create a close button background
 	local closeBg = MsgLogFrame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	closeBg:SetColorTexture(unpack(BottomBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
-	closeBg:SetSize(450 - 2, 24)                           -- Adjust size as needed
+	closeBg:SetHeight(24)
 	closeBg:SetPoint("BOTTOMLEFT", MsgLogFrame, "BOTTOMLEFT", 1, 1)
+	closeBg:SetPoint("BOTTOMRIGHT", MsgLogFrame, "BOTTOMRIGHT", -1, 1)
 
 	local closeButton = CreateFrame("Button", nil, MsgLogFrame)
 	closeButton:SetSize(50, 25)                                   -- Adjust size as needed
@@ -11370,6 +13146,21 @@ function ProEnchantersCreateMsgLogFrame()
 		-- Run Function that sets text on show?
 	end)
 
+	-- Wider and taller with the corner at the bottom right: the messages get the room (long ones wrap less)
+	PEMakeResizable(MsgLogFrame, { key = "MessageLog", minW = 450, minH = 250, maxW = 1400, maxH = 1200,
+		defaultW = 450, defaultH = 350,
+		onResize = function(_, width)
+			ScrollChild:SetWidth(width)
+			textLogHeader:SetWidth(width - 50)
+			textLogHeaderEditBox:SetWidth(width - 50)
+			-- the text wraps at the new width: the scroll height follows (as PEUpdateMsgLog does)
+			local height = textLogHeader:GetStringHeight()
+			if type(height) == "number" and height > 0 then
+				textLogHeader:SetHeight(height)
+				ScrollChild:SetHeight(height)
+			end
+		end })
+
 	return MsgLogFrame
 end
 
@@ -11457,8 +13248,8 @@ function CreateCusWorkOrder(customerName, bypass)
 	frame.customerName = customerName
 	frame.frameID = frameID
 	frame:SetSize(410, 160)
-	frame.yOffset = yOffset
-	frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0, frame.yOffset)
+	-- its place and size come from PELayoutWorkOrders once it is on the list (below)
+	frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0, -PE_WO_TOP)
 
 	local backdrop = {
 		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
@@ -11473,11 +13264,13 @@ function CreateCusWorkOrder(customerName, bypass)
 	customerBg:SetColorTexture(unpack(SecondaryBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
 	customerBg:SetSize(410, 160)
 	customerBg:SetPoint("TOP", frame, "TOP", 0, 0)
+	frame.customerBg = customerBg
 
 	local customerTextBg = frame:CreateTexture(nil, "OVERLAY") -- 1 px inside the window border, so the border stays visible
 	customerTextBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
 	customerTextBg:SetSize(410 - 2, 19)                        -- Adjust size as needed
 	customerTextBg:SetPoint("TOP", frame, "TOP", 0, -1)
+	frame.customerTextBg = customerTextBg -- its width follows the work order's (PELayoutWorkOrders)
 
 	local customerTitleButton = CreateFrame("Button", nil, frame)
 	customerTitleButton:SetPoint("TOPLEFT", frame, "TOPLEFT", 5, 0)
@@ -11491,23 +13284,30 @@ function CreateCusWorkOrder(customerName, bypass)
 	local textWidth = customerTitleButton:GetFontString():GetStringWidth()
 	-- Add some padding to the width for aesthetics
 	customerTitleButton:SetSize(textWidth + 10, 20) -- Adjust the height as needed and add some padding to width
+	-- 15.2.2: a quick view of the work order (requests, mats received / needed); with Tooltips on, the click
+	-- help follows it. ANCHOR_RIGHT like the rest of the addon: the tooltip's bottom left on the name's top right,
+	-- so near the top of the screen the game moves it down beside the name, not over it.
 	customerTitleButton:SetScript("OnEnter", function(self)
-		if ProEnchantersOptions["EnableTooltips"] == true then
-			mouseFocus = "customerTitleButton"
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			tooltipFormat()
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if PEAddWorkOrderQuickView then
+			PEAddWorkOrderQuickView(GameTooltip, customerName)
 		end
+		if ProEnchantersOptions["EnableTooltips"] == true then
+			-- (tooltipFormat would clear the lines above)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("|cFFFFFFFFLeft Click: Set as current focused work order|r")
+			GameTooltip:AddLine("|cFFFFFFFFRight Click: Generate Auctionator shopping list|r")
+		end
+		GameTooltip:Show()
 	end)
 
 	customerTitleButton:SetScript("OnLeave", function(self)
-		if ProEnchantersOptions["EnableTooltips"] == true then
-			mouseFocus = ""
-			GameTooltip:Hide()
-		end
+		mouseFocus = ""
+		GameTooltip:Hide()
 	end)
 
 	customerTitleButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	customerTitleButton:SetScript("OnClick", function(self, button) --bookmark
+	customerTitleButton:SetScript("OnClick", function(self, button)
 		if button == "RightButton" then
 			PECreateCustomerShoppingList(customerName)
 		elseif button == "LeftButton" then
@@ -11517,7 +13317,7 @@ function CreateCusWorkOrder(customerName, bypass)
 
 	-- All Mats Msg Button
 	local customerAllMats = CreateFrame("Button", nil, frame)
-	customerAllMats:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -50, 0)
+	customerAllMats:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -32, 0) -- 15.2.8: next to the X
 	customerAllMats:SetText("Req Mats")
 	local customerAllMatsText = customerAllMats:GetFontString()
 	customerAllMatsText:SetFont(peFontString, FontSize, "")
@@ -11626,7 +13426,7 @@ function CreateCusWorkOrder(customerName, bypass)
 			end
 			local currentCusFocus = ProEnchantersCustomerNameEditBox:GetText()
 			local currentTradeTarget = PEGetUnitName("NPC")
-			if currentCusFocus == currentTradeTarget then
+			if currentCusFocus and currentTradeTarget and string.lower(currentCusFocus) == string.lower(currentTradeTarget) then
 				local tItemName = GetTradeTargetItemInfo(7)
 
 				if tItemName then
@@ -11745,6 +13545,8 @@ function CreateCusWorkOrder(customerName, bypass)
 	local scrollChild = CreateFrame("Frame", nil, tradeHistoryScrollFrame)
 	scrollChild:SetSize(400, 130) -- Adjust height dynamically based on content
 	tradeHistoryScrollFrame:SetScrollChild(scrollChild)
+	frame.historyScroll = tradeHistoryScrollFrame
+	frame.historyChild = scrollChild
 
 	if ProEnchantersOptions["DebugLevel"] == 50 then
 		-- line to add to table
@@ -11792,9 +13594,10 @@ function CreateCusWorkOrder(customerName, bypass)
 		end
 	end)
 
-	-- Tooltips for trade history within work order
+	-- Tooltips for trade history within work order: turned off in 15.2.2 (PE_WORK_ORDER_BODY_TOOLTIP, set it to
+	-- true to bring the click help back)
 	tradehistoryEditBox:SetScript("OnEnter", function(self)
-		if ProEnchantersOptions["EnableTooltips"] == true then
+		if PE_WORK_ORDER_BODY_TOOLTIP == true and ProEnchantersOptions["EnableTooltips"] == true then
 			mouseFocus = "tradehistoryEditBox"
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			tooltipFormat()
@@ -11862,9 +13665,7 @@ function CreateCusWorkOrder(customerName, bypass)
 					return
 				end
 				local reqEnchant = hlInfo
-				local enchName, enchStats = GetEnchantName(reqEnchant)
-				local matsReq = ProEnchants_GetReagentList(reqEnchant)
-				local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+				local msgReq = PESoloLinkMessage(reqEnchant, customerName) -- Settings > Messages > Solo Ench Msg
 				local cusName = tostring(customerName)
 				if ProEnchantersOptions["WhisperMats"] == true and cusName and cusName ~= "" then
 					SendChatMessage(msgReq, "WHISPER", nil, cusName)
@@ -11921,17 +13722,53 @@ function CreateCusWorkOrder(customerName, bypass)
 		table.insert(ProEnchantersTradeHistory[customerName], formattedLine)
 		PEPlayerInvited[customerName] = nil
 	end
+	-- 15.2.6: invited by a Question Triggers answer: what they asked
+	if PETakeEnchDetectedLine then
+		local detected = PETakeEnchDetectedLine(customerName)
+		if detected then
+			table.insert(ProEnchantersTradeHistory[customerName], detected)
+		end
+	end
 
+	-- 15.2.8: "Min" / "Max" (were Minimize / Maximize), just left of Req Mats' text, to make room for Rate
 	local minButton = CreateFrame("Button", nil, frame)
-	minButton:SetSize(80, 25)
-	minButton:SetPoint("TOP", frame, "TOP", 70, 2)
-	minButton:SetText("Minimize")
+	minButton:SetSize(40, 25)
+	minButton:SetPoint("RIGHT", customerAllMats:GetFontString(), "LEFT", -6, 0)
+	minButton:SetText("Min")
 	local minButtonText = minButton:GetFontString()
 	minButtonText:SetFont(peFontString, FontSize, "")
 	minButton:SetNormalFontObject("GameFontHighlight")
 	minButton:SetHighlightFontObject("GameFontNormal")
-	local minimized = false
-	frame.minimized = minimized
+	frame.minimized = false
+	frame.minButton = minButton
+	-- 15.2.8: Rate (Shift+click: VIP), left of Min (CustomerRatings.lua)
+	if PECreateRateButton then
+		frame.rateButton = PECreateRateButton(frame, minButton, customerName, peFontString, FontSize)
+	end
+	-- the title stays as wide as its text, but never reaches Rate (or Min): a long name is cut short with "..."
+	-- (the tooltip has it whole). Checked again when the work order is resized and when Rate changes.
+	local titleEnd = frame.rateButton or minButton
+	local titleFullWidth = textWidth + 10
+	customerTitleButtonText:ClearAllPoints()
+	customerTitleButtonText:SetPoint("LEFT", customerTitleButton, "LEFT", 5, 0)
+	customerTitleButtonText:SetJustifyH("LEFT")
+	customerTitleButtonText:SetWordWrap(false)
+	frame.peFitTitle = function()
+		local endText = titleEnd:GetFontString() or titleEnd
+		local endLeft, frameLeft = endText:GetLeft(), frame:GetLeft()
+		local room
+		if endLeft and frameLeft then
+			room = endLeft - frameLeft - 5 - 8 -- the title starts 5 in; 8 apart
+		else
+			room = (frame:GetWidth() or 410) - 200 -- not laid out yet: about where Rate starts
+		end
+		local width = math.max(40, math.min(titleFullWidth, room))
+		customerTitleButton:SetSize(width, 20)
+		customerTitleButtonText:SetWidth(width - 10)
+	end
+	frame:HookScript("OnSizeChanged", frame.peFitTitle)
+	frame:HookScript("OnShow", frame.peFitTitle)
+	frame.peFitTitle()
 	minButton:SetScript("OnEnter", function(self)
 		if ProEnchantersOptions["EnableTooltips"] == true then
 			mouseFocus = "minButton"
@@ -11948,54 +13785,17 @@ function CreateCusWorkOrder(customerName, bypass)
 	end)
 
 	minButton:SetScript("OnClick", function()
-		if minimized == false then
-			tradehistoryEditBox:SetText("")
-			tradeHistoryScrollFrame:SetSize(400, 0)
-			scrollChild:SetSize(400, 0)
-			customerBg:SetSize(410, 20)
-			frame:SetSize(410, 20)
-			-- Move all existing frames up if they are lower than the frame being deleted
-			for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-				if id > frameID and frameInfo.Completed == false then
-					local newYOffset = frameInfo.Frame.yOffset + 140
-					frameInfo.Frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0,
-						newYOffset)
-					frameInfo.Frame.yOffset = newYOffset
-				end
-			end
-
-			yOffset = yOffset + 140 -- Increase for the next frame
-			UpdateScrollChildHeight() -- Call a function to update the height of ScrollChild
-			minButton:SetText("Maximize")
-			minimized = true
-			frame.minimized = minimized
-		elseif minimized == true then
-			tradeHistoryScrollFrame:SetSize(400, 130)
-			scrollChild:SetSize(400, 130)
-			customerBg:SetSize(410, 160)
-			frame:SetSize(410, 160)
-
-
-			-- Move all existing frames up if they are lower than the frame being deleted
-			for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-				if id > frameID and frameInfo.Completed == false then
-					local newYOffset = frameInfo.Frame.yOffset - 140
-					frameInfo.Frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0,
-						newYOffset)
-					frameInfo.Frame.yOffset = newYOffset
-				end
-			end
-
-			yOffset = yOffset - 140 -- Increase for the next frame
-			UpdateScrollChildHeight() -- Call a function to update the height of ScrollChild
-			customerName = string.lower(customerName)
-			customerName = CapFirstLetter(customerName)
-			ProEnchantersCustomerNameEditBox:SetText(customerName)
+		local info = PEOpenWorkOrderInfo(customerName)
+		if not info then
+			return
+		end
+		if frame.minimized then
+			PESetWorkOrderMinimized(info, false)
+			-- opening a work order focuses its customer
+			ProEnchantersCustomerNameEditBox:SetText(CapFirstLetter(string.lower(customerName)))
 			ProEnchantersCustomerNameEditBox:ClearFocus(ProEnchantersCustomerNameEditBox)
-			minButton:SetText("Minimize")
-			minimized = false
-			frame.minimized = minimized
-			UpdateTradeHistory(customerName)
+		else
+			PESetWorkOrderMinimized(info, true)
 		end
 	end)
 
@@ -12028,35 +13828,8 @@ function CreateCusWorkOrder(customerName, bypass)
 
 	local tradeLine = LIGHTGREEN .. "---- End of Workorder# " .. frameID .. " ----" .. ColorClose
 	closeButton:SetScript("OnClick", function()
-		if minimized == true then
-			tradeHistoryScrollFrame:SetSize(400, 130)
-			scrollChild:SetSize(400, 130)
-			customerBg:SetSize(410, 160)
-			frame:SetSize(410, 160)
-
-			-- Move all existing frames up if they are lower than the frame being deleted
-			for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-				if id > frameID and frameInfo.Completed == false then
-					local newYOffset = frameInfo.Frame.yOffset - 140
-					frameInfo.Frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0,
-						newYOffset)
-					frameInfo.Frame.yOffset = newYOffset
-				end
-			end
-
-			yOffset = yOffset - 140 -- Increase for the next frame
-			UpdateScrollChildHeight() -- Call a function to update the height of ScrollChild
-			local CurrentCustomer = ProEnchantersCustomerNameEditBox:GetText()
-			if CurrentCustomer == customerName then
-				ProEnchantersCustomerNameEditBox:SetText("")
-				ProEnchantersCustomerNameEditBox:ClearFocus(ProEnchantersCustomerNameEditBox)
-			end
-			minButton:SetText("Minimize")
-			minimized = false
-			frame.minimized = minimized
-			UpdateTradeHistory(customerName)
-		end
-
+		frame.minimized = false
+		minButton:SetText("Min")
 		frame:Hide()
 		local customerNameLower = string.lower(customerName)
 		table.insert(ProEnchantersTradeHistory[customerNameLower], tradeLine)
@@ -12064,19 +13837,15 @@ function CreateCusWorkOrder(customerName, bypass)
 		PERemoveCustomerShoppingList(customerName)
 		PEPlayerInvited[customerName] = nil
 		PEClearPlayerMsgLogs(customerNameLower)
-		PEUpdateMsgLog("clearedworkorder")
+		PEUpdateMsgLog("clearedworkorder") -- Bookmark
 
-		-- Move all existing frames up if they are lower than the frame being deleted
-		for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-			if id > frameID and frameInfo.Completed == false then
-				local newYOffset = frameInfo.Frame.yOffset + 162
-				frameInfo.Frame:SetPoint("TOP", ProEnchantersWorkOrderScrollFrame:GetScrollChild(), "TOP", 0, newYOffset)
-				frameInfo.Frame.yOffset = newYOffset
-			end
+		if IsControlKeyDown() then
+			local capitalname = CapFirstLetter(customerName)
+			AddToTempIgnored(capitalname)
+			print(CYAN .. capitalname .. ColorClose .. " " .. LIGHTRED .. "added " .. ColorClose .. "to " .. PEIgnoreListWord())
 		end
 
-		yOffset = yOffset + 162 -- Increase for the next frame
-		UpdateScrollChildHeight() -- Call a function to update the height of ScrollChild
+		PELayoutWorkOrders() -- the work orders below move up
 		local CurrentCustomer = ProEnchantersCustomerNameEditBox:GetText()
 		if CurrentCustomer == customerName then
 			ProEnchantersCustomerNameEditBox:SetText("")
@@ -12085,7 +13854,6 @@ function CreateCusWorkOrder(customerName, bypass)
 		
 	end)
 
-	yOffset = yOffset - 162 -- Decrease for a new frame
 	ProEnchantersWorkOrderFrames[frameID] = { Frame = frame, Completed = false, Enchants = {} }
 	UpdateScrollChildHeight()
 	-- asked through an Enchant Specific Trigger: that enchant goes on the requested enchants
@@ -12131,17 +13899,7 @@ end
 -- Create Trade Order on Trade Frame
 -- Function to update the height of ScrollChild based on the number of CusWorkOrder frames
 function UpdateScrollChildHeight()
-	local totalHeight = 0
-	for id, frameInfo in pairs(ProEnchantersWorkOrderFrames) do
-		if not frameInfo.Completed then
-			if frameInfo.Frame.minimized == false then
-				totalHeight = totalHeight + 162 -- Add height of each frame
-			elseif frameInfo.Frame.minimized == true then
-				totalHeight = totalHeight + 20
-			end
-		end
-	end
-	ProEnchantersWorkOrderScrollFrame:GetScrollChild():SetHeight(totalHeight)
+	PELayoutWorkOrders() -- places every work order and sets the list's height (Helper_Forever.lua)
 end
 
 -- Function to handle "Create Workorder" button press
@@ -12175,6 +13933,10 @@ function OnCreateWorkorderButtonClick()
 		table.insert(ProEnchantersTables["DebugResult"], debugline)
 	end
 	CreateCusWorkOrder(customerName)
+	-- their work order opens if it was minimized, and the list scrolls to it
+	if customerName ~= "" and ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
+		PEOpenFocusedWorkOrder(customerName)
+	end
 end
 
 -- Trade Window Frame Stuff
@@ -12193,7 +13955,13 @@ function ProEnchantersTradeWindowCreateFrame()
 	local lowerframe = CreateFrame("Frame", "ProEnchantersTradeWindowLowerFrame", UIParent, "BackdropTemplate")
 	lowerframe:SetFrameStrata("DIALOG")
 	lowerframe:SetSize(tradewindowWidth, 180)
-	lowerframe:SetPoint("TOPRIGHT", frame, "BOTTOMLEFT", 0, 0)
+	-- (15.2.5: under the trade window itself, so it stays there when the buttons go on the left side)
+	lowerframe:SetPoint("TOPRIGHT", TradeFrame, "BOTTOMRIGHT", 0, 0)
+	-- not the Window scale setting: always the trade window's own scale, so the panel under it is exactly
+	-- as wide as the trade window and its buttons are in proportion to it
+	PEMatchTradeFrameScale(frame, lowerframe)
+	frame:HookScript("OnShow", function() PEMatchTradeFrameScale(frame, lowerframe) end)
+	lowerframe:HookScript("OnShow", function() PEMatchTradeFrameScale(frame, lowerframe) end)
 
 	local backdrop = {
 		edgeFile = "Interface\\Buttons\\WHITE8x8", -- Path to a 1x1 white pixel texture
@@ -12209,12 +13977,12 @@ function ProEnchantersTradeWindowCreateFrame()
 	local customerBg = frame:CreateTexture(nil, "BACKGROUND")
 	customerBg:SetColorTexture(unpack(MainWindowBackgroundTrans)) -- Set RGBA values for your preferred color and alpha
 	customerBg:SetSize(tradewindowWidth, 180)
-	customerBg:SetPoint("TOPRIGHT", frame, "BOTTOMLEFT", 0, 0)
+	customerBg:SetPoint("TOPRIGHT", TradeFrame, "BOTTOMRIGHT", 0, 0)
 
 	local customerTextBg = frame:CreateTexture(nil, "BACKGROUND")
 	customerTextBg:SetColorTexture(unpack(TopBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
 	customerTextBg:SetSize(tradewindowWidth, 20)           -- Adjust size as needed
-	customerTextBg:SetPoint("TOPRIGHT", frame, "BOTTOMLEFT", 0, 0)
+	customerTextBg:SetPoint("TOPRIGHT", TradeFrame, "BOTTOMRIGHT", 0, 0)
 
 	local minButton = CreateFrame("Button", nil, frame)
 	minButton:SetSize(30, 25)
@@ -12260,6 +14028,8 @@ function ProEnchantersTradeWindowCreateFrame()
 		customerName = string.lower(customerName)
 		LinkAllMissingMats(customerName)
 	end)
+	-- 15.2.5: Advanced trade window: Work Order, Return Mats and Price next to a shorter Announce button
+	PECreateTradeBar(frame, announceMissingButtonBg)
 
 
 	-- Use Mats from Inventory Checkbox
@@ -12272,6 +14042,7 @@ function ProEnchantersTradeWindowCreateFrame()
 	frame.useAllMatsCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["UseAllMats"] = self:GetChecked()
 		useAllMats = ProEnchantersOptions["UseAllMats"]
+		PENoteUseAllMats(useAllMats == true) -- 15.2.8: who it was turned on for
 		ProEnchantersUpdateTradeWindowText(customerName)
 		local tItemName = GetTradeTargetItemInfo(7)
 
@@ -12359,13 +14130,26 @@ function ProEnchantersTradeWindowCreateFrame()
 	tradewindowEditBox:SetAutoFocus(false)
 	tradewindowEditBox:EnableMouse(true)
 	tradewindowEditBox:SetFontObject("GameFontHighlight")
-	tradewindowEditBox:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 0, 0)
-	tradewindowEditBox:SetPoint("BOTTOMRIGHT", scrollChild, "BOTTOMRIGHT", 0, 0) -- Anchor bottom right to scrollChild
+	-- 15.2.5: the text box is as tall as its text (at least the panel), so a long list scrolls with the mouse
+	-- wheel instead of being cut off at the bottom of the panel
+	local measure = scrollChild:CreateFontString(nil, "OVERLAY")
+	measure:SetFontObject("GameFontHighlight")
+	measure:SetWidth(tradewindowWidth - 10)
+	measure:SetWordWrap(true)
+	measure:Hide()
 	tradewindowEditBox:SetScript("OnTextChanged", function(self)
-		scrollChild:SetHeight(self:GetHeight())
+		measure:SetText(self:GetText() or "")
+		local height = math.max(155, (tonumber(measure:GetStringHeight()) or 0) + 10)
+		self:SetHeight(height)
+		scrollChild:SetHeight(height)
 	end)
 
-	local expenseBox = CreateFrame("EditBox", "ExpenseTradeWindow", frame)
+	-- 15.2.6: the Expense field, its background and label on a frame above the panel's scroll frame, so the
+	-- panel's text (a long work order) scrolls under it instead of over it
+	local expenseLayer = CreateFrame("Frame", nil, frame)
+	expenseLayer:SetAllPoints(frame)
+	expenseLayer:SetFrameLevel(ScrollFrame:GetFrameLevel() + 10)
+	local expenseBox = CreateFrame("EditBox", "ExpenseTradeWindow", expenseLayer)
 	expenseBox:SetSize(70, 20) -- Adjust size as needed
 	expenseBox:SetPoint("BOTTOMRIGHT", announceMissingButtonBg, "TOPRIGHT", -2, 0)
 	expenseBox:SetMultiLine(false)
@@ -12379,14 +14163,14 @@ function ProEnchantersTradeWindowCreateFrame()
 	frame.expenseBox = expenseBox -- ProEnchantersTradeWindowFrame.expenseBox
 
 	tradewindowEditBox:SetFrameLevel(1)
-	expenseBox:SetFrameLevel(tradewindowEditBox:GetFrameLevel() + 5)
+	expenseBox:SetFrameLevel(expenseLayer:GetFrameLevel() + 1)
 
-	local expenseBg = frame:CreateTexture(nil, "BACKGROUND")
+	local expenseBg = expenseLayer:CreateTexture(nil, "BACKGROUND")
 	expenseBg:SetColorTexture(unpack(SecondaryBarColorOpaque)) -- Set RGBA values for your preferred color and alpha
 	expenseBg:SetPoint("TOPRIGHT", expenseBox, "TOPRIGHT", 0, 0)
 	expenseBg:SetSize(120, 20) -- Adjust size as needed
 
-	local expenseEBHeader = frame:CreateFontString(nil, "OVERLAY")
+	local expenseEBHeader = expenseLayer:CreateFontString(nil, "OVERLAY")
 	expenseEBHeader:SetFontObject(UIFontBasic)
 	expenseEBHeader:SetPoint("RIGHT", expenseBox, "LEFT", -5, 0)
 	expenseEBHeader:SetText("Expense:")
@@ -12507,9 +14291,25 @@ function ProEnchantersTradeWindowCreateFrame()
 		enchantMatsMissingDisplay:SetPoint("TOPRIGHT", enchantButton, "TOPRIGHT", 4, 0)
 		enchantMatsMissingDisplay:Hide()
 
+		-- High value enchant: a gold coin in the bottom right corner
+		local enchantHighValueIcon = PEAddHighValueIcon(enchantButton, key)
+
+		-- BoP mat enchants: how many casts the BoP mats in your bags are good for, bottom left
+		local enchantBoPCount = PEAddBoPCount(enchantButton, key)
+		if enchantBoPCount then
+			enchantBoPCount:SetPoint("BOTTOMLEFT", enchantButton, "BOTTOMLEFT", 4, 3)
+		end
+
 		-- What the search box looks through: the same text the main window filter uses
 		-- (lower case name followed by the stats without brackets)
-		enchantButton.searchText = string.lower(enchantName .. enchantStats3)
+		-- (15.2.6: and the compact buttons' short slot, "chst", "wpn", and "1h" for weapon enchants)
+		enchantButton.searchText = PETradeSearchText and PETradeSearchText(key, enchantName, enchantStats3)
+			or string.lower(enchantName .. enchantStats3)
+		enchantButton.bopCount = enchantBoPCount
+		enchantButton.highValueIcon = enchantHighValueIcon
+		-- 15.2.5: the text in the normal and the compact layout (PETradeWindowLayout picks one)
+		enchantButton.fullText = enchantTitleText
+		enchantButton.compactText = PETradeCompactText and PETradeCompactText(key) or enchantTitleText
 		enchantButton.ready = false
 		enchantButton.reason = "customer"
 
@@ -12536,11 +14336,12 @@ function ProEnchantersTradeWindowCreateFrame()
 					mouseFocus = "enchantButton3"
 				end
 				tempEnchValue = enchValue
+				PEHoverEnchantKey = key
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				tooltipFormat(enchValue)
 				if PETradeIsRequested(key) or PETradeIsOther(key) then
 					GameTooltip:AddLine(" ")
-					GameTooltip:AddLine("|cFFFFFFFFRightclick|r")
+					GameTooltip:AddLine("|cFFFFFFFFRight-click|r")
 					if PETradeIsRequested(key) then
 						GameTooltip:AddLine("|cFFFFFF00Remove from this customer's work order|r")
 					else
@@ -12555,6 +14356,7 @@ function ProEnchantersTradeWindowCreateFrame()
 			if ProEnchantersOptions["EnableTooltips"] == true then
 				mouseFocus = ""
 				tempEnchValue = ""
+				PEHoverEnchantKey = nil
 				GameTooltip:Hide()
 			end
 		end)
@@ -12587,6 +14389,8 @@ function ProEnchantersTradeWindowCreateFrame()
 			button = enchantButton,
 			bg = enchantButtonBg,
 			icon = enchantMatsMissingDisplay,
+			highValue = enchantHighValueIcon,
+			bopCount = enchantBoPCount,
 		}
 		-- Registered by name too, so RemoveTradeWindowInfo hides them with everything else
 		frame.namedButtons[key .. "tradebutton"] = enchantButton
@@ -12716,6 +14520,9 @@ function ProEnchantersTradeWindowCreateFrame()
 	end)
 	frame:SetScript("OnShow", function()
 		expenseFieldShow()
+		if PEApplyTradeWindowSide then
+			PEApplyTradeWindowSide() -- right or left of the trade window (15.2.5)
+		end
 	end)
 
 minButton:SetScript("OnClick", function()
@@ -12732,6 +14539,9 @@ minButton:SetScript("OnClick", function()
 			minButton:SetText("Max")
 			minimized = true
 			frame.minimized = minimized
+			if PETradeBarLayout then
+				PETradeBarLayout(frame) -- 15.2.5: the Advanced trade window's buttons hide with it
+			end
 			--UpdateTradeHistory(customerName)
 		elseif frame.minimized == true then
 			ScrollFrame:Show()
@@ -12744,6 +14554,9 @@ minButton:SetScript("OnClick", function()
 			minButton:SetText("Min")
 			minimized = false
 			frame.minimized = minimized
+			if PETradeBarLayout then
+				PETradeBarLayout(frame)
+			end
 			--UpdateTradeHistory(customerName)
 		end
 	end)
@@ -12796,6 +14609,7 @@ function ProEnchantersLoadTradeWindowFrame(PEtradeWho)
 	frame.useAllMatsCb:SetScript("OnClick", function(self)
 		ProEnchantersOptions["UseAllMats"] = self:GetChecked()
 		useAllMats = ProEnchantersOptions["UseAllMats"]
+		PENoteUseAllMats(useAllMats == true) -- 15.2.8: who it was turned on for
 		ProEnchantersUpdateTradeWindowButtons(customerName)
 	end)
 
@@ -13075,6 +14889,27 @@ local function OnAddonLoaded()
 		end
 	end
 
+	-- 15.2.4: the default !help, !info and !addon replies had typos. A reply still exactly as it came
+	-- (never edited) gets the corrected text; one the player changed is left alone.
+	local PE_WHISPER_DEFAULT_FIXES = {
+		["!help"] = { "Hello! Try using !info or !addon for more infomation. You can also request the mats for an enchant by whispering me the enchant name with a ! infront, example: !enchant boots - stamina",
+			"Hello! Try using !info or !addon for more information. You can also request the mats for an enchant by whispering me the enchant name with a ! in front, example: !enchant boots - stamina" },
+		["!info"] = { "As I am using the Pro Enchanter's add-on (!addon for more info) I am able to create large Enchant lists with required mats quickly to share with you. If you have any questions or requests feel free to ask :) check out !help for some other commands",
+			"As I am using the Pro Enchanters add-on (!addon for more info), I am able to create large enchant lists with required mats quickly to share with you. If you have any questions or requests, feel free to ask :) Check out !help for some other commands" },
+		["!addon"] = { "I am using the Pro Enchanter's add-on on curseforge: https://www.curseforge.com/wow/addons/pro-enchanters :)",
+			"I am using the Pro Enchanters add-on on CurseForge: https://www.curseforge.com/wow/addons/pro-enchanters :)" },
+	}
+	for _, t in ipairs(ProEnchantersOptions.whispertriggers) do
+		if type(t) == "table" then
+			for cmd, response in pairs(t) do
+				local fix = PE_WHISPER_DEFAULT_FIXES[cmd]
+				if fix and response == fix[1] then
+					t[cmd] = fix[2]
+				end
+			end
+		end
+	end
+
 	-- Ensure ProEnchantersOptions.filteredwords is initialized as a table
 	if type(ProEnchantersOptions.filteredwords) ~= "table" then
 		ProEnchantersOptions.filteredwords = {}
@@ -13095,23 +14930,25 @@ local function OnAddonLoaded()
 			table.insert(ProEnchantersOptions.filteredwords, word)
 		end
 	end
+	-- 15.0.1: "all" -> "[all]" and "invite" beside "inv", once (see Helper_Forever.lua)
+	PEUpdateWordLists1501()
 
 	-- Ignored Players (separate from the filters since 14.0)
 	if type(ProEnchantersOptions.ignoredplayers) ~= "table" then
 		ProEnchantersOptions.ignoredplayers = {}
 	end
 	-- Experimental filters: off unless the player ticks them in the Triggers and Filters window
-	if ProEnchantersOptions["ExpCityFilters"] ~= true then
-		ProEnchantersOptions["ExpCityFilters"] = false
+	if ProEnchantersOptions["ExpCityFilters"] ~= false then
+		ProEnchantersOptions["ExpCityFilters"] = true
 	end
-	if ProEnchantersOptions["ExpUnlearnedFilters"] ~= true then
-		ProEnchantersOptions["ExpUnlearnedFilters"] = false
+	if ProEnchantersOptions["ExpUnlearnedFilters"] ~= false then
+		ProEnchantersOptions["ExpUnlearnedFilters"] = true
 	end
 	if ProEnchantersOptions["ExpFavoriteTriggers"] ~= true then
 		ProEnchantersOptions["ExpFavoriteTriggers"] = false
 	end
-	if ProEnchantersOptions["ExpLearnedTriggers"] ~= true then
-		ProEnchantersOptions["ExpLearnedTriggers"] = false
+	if ProEnchantersOptions["ExpLearnedTriggers"] ~= false then
+		ProEnchantersOptions["ExpLearnedTriggers"] = true
 	end
 
 	-- both off unless the player turns them on in the Ignored Players window
@@ -13208,8 +15045,9 @@ local function OnAddonLoaded()
 
 	if ProEnchantersOptions["CloseOnEscape"] == nil then
 		ProEnchantersOptions["CloseOnEscape"] = true
-		tinsert(UISpecialFrames, "ProEnchantersWorkOrderFrame")
-	elseif ProEnchantersOptions["CloseOnEscape"] == true then
+	end
+	-- not with WoW Forever's Gamepad UI (see the Escape option in Settings)
+	if ProEnchantersOptions["CloseOnEscape"] == true and not PEGamepadUIOn() then
 		tinsert(UISpecialFrames, "ProEnchantersWorkOrderFrame")
 	end
 
@@ -13282,6 +15120,8 @@ local function OnAddonLoaded()
 	if ProEnchantersOptions["DisableContextMenu"] ~= true then
 		ProEnchantersOptions["DisableContextMenu"] = false
 	end
+	-- 15.2.6: Context Menu entries (the four the menu always had on, the two more off)
+	PEContextMenuEntries()
 
 	if ProEnchantersOptions["WhisperMats"] ~= true then
 		ProEnchantersOptions["WhisperMats"] = false
@@ -13389,6 +15229,15 @@ local function OnAddonLoaded()
 		ProEnchantersOptions["TipEmote"] = "thank"
 	end
 
+	-- 15.2.3: Solo Ench Msg (Shift+Click on an enchant)
+	if type(ProEnchantersOptions["SoloLinkMsg"]) ~= "string" or strtrim(ProEnchantersOptions["SoloLinkMsg"]) == "" then
+		ProEnchantersOptions["SoloLinkMsg"] = PE_SOLO_LINK_DEFAULT
+	end
+	-- 15.2.7: Prof Link Msg (the Prof Link button)
+	if type(ProEnchantersOptions["ProfLinkMsg"]) ~= "string" or strtrim(ProEnchantersOptions["ProfLinkMsg"]) == "" then
+		ProEnchantersOptions["ProfLinkMsg"] = PE_PROF_LINK_DEFAULT
+	end
+
 	-- Ensure ProEnchantersOptions["AllChannels"] is a table
 	if type(ProEnchantersOptions["AllChannels"]) ~= "table" then
 		ProEnchantersOptions["AllChannels"] = {}
@@ -13396,6 +15245,16 @@ local function OnAddonLoaded()
 
 	if ProEnchantersOptions["recentwhisperscheck"] ~= false then
 		ProEnchantersOptions["recentwhisperscheck"] = true
+	end
+
+	-- the thank you debounce timer: 7 seconds unless changed
+	ProEnchantersOptions["DebounceSeconds"] = PEThanksDebounceSeconds()
+
+	-- the delays' lengths (3 minutes unless changed); the invite delay itself is off unless turned on
+	ProEnchantersOptions["RecentWhispersMinutes"] = PEDelayMinutes("RecentWhispersMinutes")
+	ProEnchantersOptions["RecentInvitesMinutes"] = PEDelayMinutes("RecentInvitesMinutes")
+	if ProEnchantersOptions["InviteDelayCheck"] ~= true then
+		ProEnchantersOptions["InviteDelayCheck"] = false
 	end
 
 	if type(ProEnchantersOptions["recentwhispers"]) ~= "table" then
@@ -13459,12 +15318,18 @@ local function OnAddonLoaded()
 	if ProEnchantersOptions["AlwaysNewestPopup"] == nil then
 		ProEnchantersOptions["AlwaysNewestPopup"] = false
 	end
+	-- Syncing the enchant list to the learned recipes is on by default. 14.4.7 turns it on once for every
+	-- character, new or existing; after that it stays however the player sets it.
+	if ProEnchantersCharOptions["AutoSyncRecipesForcedOn"] ~= true then
+		ProEnchantersCharOptions["AutoSyncRecipes"] = true
+		ProEnchantersCharOptions["AutoSyncRecipesForcedOn"] = true
+	end
 	-- Check if WWC and AI is on during load and disable AI if it is
 	if ProEnchantersCharOptions["WorkWhileClosed"] == true then
 		if ProEnchantersCharOptions["AutoInvite"] == true then
 			AutoInvite = false
 			ProEnchantersCharOptions["AutoInvite"] = AutoInvite
-			print(ORANGE .. "Work While Closed and Auto Invited were left enabled last session, turning Auto Invite off" .. ColorClose)
+			print(ORANGE .. "Work While Closed and Auto Invite were left enabled last session, turning Auto Invite off" .. ColorClose)
 		end
 	end
 
@@ -13482,7 +15347,12 @@ local function OnAddonLoaded()
 	ProEnchantersOptionsFrame = ProEnchantersCreateOptionsFrame()
 	ProEnchantersTriggersFrame = ProEnchantersCreateTriggersFrame()
 	ProEnchantersIgnoredPlayersFrame = ProEnchantersCreateIgnoredPlayersFrame()
+	ProEnchantersHighValueFrame = ProEnchantersCreateHighValueFrame()
+	ProEnchantersBreakdownFrame = ProEnchantersCreateBreakdownFrame()
 	ProEnchantersEnchantTriggersFrame = ProEnchantersCreateEnchantTriggersFrame()
+	if PECreateQuestionTriggersFrame then
+		ProEnchantersQuestionTriggersFrame = PECreateQuestionTriggersFrame()
+	end
 	ProEnchantersWhisperTriggersFrame = ProEnchantersCreateWhisperTriggersFrame()
 	ProEnchantersImportFrame = ProEnchantersCreateImportFrame()
 	ProEnchantersCreditsFrame = ProEnchantersCreateCreditsFrame()
@@ -13495,23 +15365,25 @@ local function OnAddonLoaded()
 	ProEnchantersMsgLogFrame = ProEnchantersCreateMsgLogFrame()
 	ProEnchantersGoldPerHourFrame = ProEnchantersCreateGoldPerHourFrame()
 	PECreateBlizzardSettingsPage() -- Settings > AddOns > ProEnchanters (a button that opens the main window)
+	if PEWhatsNewSetup then
+		PEWhatsNewSetup() -- What's New opens the first time the main window is opened after an update
+	end
 	
 	--ProEnchantersCustomerNameEditBox:SetText("tempdisabled") -- 
 	FilterEnchantButtons()
+	PEApplyUIScale() -- Settings > General > Window scale, on every window made so far
 
-	print("|cff00ff00Thank's for using Pro Enchanters! Type /pe to start or /pehelp for more info!|r")
+	print("|cff00ff00Thanks for using Pro Enchanters! Type /pe to start or /pehelp for more info!|r")
 	if ProEnchantersWoWFlavor == "Vanilla" then
 		if not ProEnchantersTables.ItemCache then
-			print("|cff00ff00Version updated to " .. version .. ", running table update.|r")
-			PETestItemCacheTimed()
+			PETestItemCacheTimed(true)
 			ProEnchantersOptions["CurrentVersion"] = version
 		end
 	end
 
-	-- One time run after a new version of the add-on is detected to be installed
+	-- One time run after a new version of the add-on is detected to be installed (quiet: no chat lines)
 	if ProEnchantersOptions["CurrentVersion"] ~= version then
-		print("|cff00ff00Version updated to " .. version .. ", running table update.|r")
-		PETestItemCacheTimed()
+		PETestItemCacheTimed(true)
 		ProEnchantersOptions["CurrentVersion"] = version
 	end
 	
@@ -13725,7 +15597,7 @@ SlashCmdList["PROENCHANTERSCLEAR"] = function(msg)
 			"This will completely NUKE your trade history and is not reversible. Please back up the ProEnchanters.lua and ProEnchanters.lua.bak in the WTF Account folder before continuing if you wish to be able to revert." ..
 			ColorClose)
 		print(RED ..
-			"This will wipe currently open work order information as well and may cause issues, please do this before or after you are finished your work orders and a /reload is highly recommended after doing this." ..
+			"This will wipe currently open work order information as well and may cause issues, please do this before or after you are finished with your work orders and a /reload is highly recommended after doing this." ..
 			ColorClose)
 		print(RED ..
 			"To proceed with the data wipe, please do: /peclearhistory yes" ..
@@ -13795,12 +15667,12 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 			"Use /pe reset if you manage to get the main window completely off screen and need to reset its position" ..
 			ColorClose)
 		print(ORANGE ..
-			"Use /pe goldreset if you want to reset the current sessions displayed gold traded in the main window to 0" ..
+			"Use /pe goldreset if you want to reset the current session's displayed gold traded in the main window to 0" ..
 			ColorClose)
 		print(ORANGE .. "Available help sections: main, enchants, trade, settings, credits" .. ColorClose)
-		print(ORANGE .. "use '/pehelp section' for more specific information" .. ColorClose)
+		print(ORANGE .. "Use '/pehelp section' for more specific information" .. ColorClose)
 		print(ORANGE ..
-			"If this is your first time loading the addon it is recommended to do a recipe sync, check out the setings section for more info " ..
+			"If this is your first time loading the addon it is recommended to do a recipe sync, check out the settings section for more info " ..
 			ColorClose)
 		print(ORANGE .. "~ Generic Info ~" .. ColorClose)
 		print(ORANGE .. "Right click on a player to create a work order without using the main window" .. ColorClose)
@@ -13810,28 +15682,28 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 		print(ORANGE ..
 			"Any text that you hover that goes from white to yellow is a button, and some buttons have multiple functions based on if a modifier key (Alt, Ctrl, Shift) is held" ..
 			ColorClose)
-		print(ORANGE .. "Top of the main windows when clicked will minimize the window to a smaller bar" .. ColorClose)
+		print(ORANGE .. "Clicking the top of the main window will minimize it to a smaller bar" .. ColorClose)
 		print(ORANGE ..
-			"You can disconnect the Enchants window and drag it to a different portion of your screen, click the < in the top right corner to rejoin to main window" ..
+			"You can disconnect the Enchants window and drag it to a different portion of your screen, click the < in the top right corner to rejoin it to the main window" ..
 			ColorClose)
 		print(ORANGE ..
-			"Whenever you invite a player to your party through an Addons Action it will send a message to the potential customer. Manually inviting players does not send any messages" ..
+			"Whenever you invite a player to your party through an addon action it will send a message to the potential customer. Manually inviting players does not send any messages" ..
 			ColorClose)
 	elseif msg == "main" then
 		print(ORANGE .. "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~" .. ColorClose)
 		print(ORANGE .. "~ Main Window Info ~" .. ColorClose)
 		print(ORANGE .. "Enter a customer into the top text field and hit create to start a work order" .. ColorClose)
 		print(ORANGE ..
-			"The customer name in the top text field is considered the Focused customer, adding or removing enchants from the side panel will do so for the Focused customers work order" ..
+			"The customer name in the top text field is considered the Focused customer, adding or removing enchants from the side panel will do so for the Focused customer's work order" ..
 			ColorClose)
 		print(ORANGE ..
 			"Work orders will log enchant requests when added or removed, any currency traded, items traded, and enchants completed" ..
 			ColorClose)
 		print(ORANGE ..
-			"If you have many work orders open and need to find one quickly enter the customers name and his Create one more time, it will focus an open work order if one exists" ..
+			"If you have many work orders open and need to find one quickly enter the customer's name and hit Create one more time, it will focus an open work order if one exists" ..
 			ColorClose)
 		print(ORANGE ..
-			"Clicking on the work orders Customer Name will set that work order as the Focused work order" .. ColorClose)
+			"Clicking on the work order's Customer Name will set that work order as the Focused work order" .. ColorClose)
 		print(ORANGE ..
 			"Clicking the Req Mats button will send a message with all the required mats added together for the requested enchants" ..
 			ColorClose)
@@ -13855,30 +15727,31 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 		print(ORANGE .. "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~" .. ColorClose)
 		print(ORANGE .. "~ Enchants Info ~" .. ColorClose)
 		print(ORANGE ..
-			"Type into the Filter box to search for a specific enchant, any letters or numbers on the enchant button can be used for the search (ie Stam will show all enchants with Stam in the name)" ..
+			"Type into the Filter box to search for a specific enchant, any letters or numbers on the enchant button can be used for the search (e.g. Stam will show all enchants with Stam in the name)" ..
 			ColorClose)
 		print(ORANGE .. "Clicking on an enchant will add it as a request to the current Focused work order" .. ColorClose)
 		print(ORANGE ..
-			"You can add multiple of the same enchant as well (ie player wants 2x 1H weapon enchants, adding both will allow the rest of the addon to do the math for required mats, etc)" ..
+			"You can add multiple of the same enchant as well (e.g. player wants 2x 1H weapon enchants, adding both will allow the rest of the addon to do the math for required mats, etc)" ..
 			ColorClose)
-		print(ORANGE .. "Shift+Clicking on an enchant will send the enchants name and mats required" .. ColorClose)
+		print(ORANGE .. "Shift+Clicking on an enchant will send the enchant's name and mats required" .. ColorClose)
+		print(ORANGE .. "Shift+Right-clicking on an enchant will send its clickable Enchanting link" .. ColorClose)
 		print(ORANGE ..
 			"Ctrl+Clicking on an enchant will remove it as a request from the current Focused work order" .. ColorClose)
 		print(ORANGE ..
-			"Alt+Clicking on an enchant will add it as a requested enchant to your current trade partners open work order (This allows you to add enchants on the fly without having to change your Focused work order)" ..
+			"Alt+Clicking on an enchant will add it as a requested enchant to your current trade partner's open work order (This allows you to add enchants on the fly without having to change your Focused work order)" ..
 			ColorClose)
 		print(ORANGE ..
 			"Ctrl+Alt+Clicking on an enchant will remove it as a requested enchant from your current trade partner" ..
 			ColorClose)
 		print(ORANGE ..
-			"Ctrl+Alt+Shift+Clicking on an enchant will remove it from the enchants window in the same way that unchecking it in the Settings window does, will have to re-check it off in the settings if you want it back" ..
+			"Ctrl+Alt+Shift+Clicking on an enchant will remove it from the enchants window in the same way that unchecking it in the Settings window does, you will have to re-check it in the settings if you want it back" ..
 			ColorClose)
 	elseif msg == "trade" then
 		print(ORANGE .. "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~" .. ColorClose)
 		print(ORANGE .. "~ Trade Info ~" .. ColorClose)
 		print(ORANGE .. "Requested enchants will show in the small window below the trade screen" .. ColorClose)
 		print(ORANGE ..
-			"Clicking the customers name on the small window below the trade screen will set the work order as the focus in the main window" ..
+			"Clicking the customer's name on the small window below the trade screen will set the work order as the focus in the main window" ..
 			ColorClose)
 		print(ORANGE ..
 			"Enchant buttons for the requested enchants will populate on the right hand side of the trade window, clicking on them will 'cast' the enchant spell for that enchant" ..
@@ -13892,7 +15765,7 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 	elseif msg == "settings" then
 		print(ORANGE .. "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~" .. ColorClose)
 		print(ORANGE .. "~ Settings Info ~" .. ColorClose)
-		print(ORANGE .. "use /pefontsize to set a new font size for most text within the addon" .. ColorClose)
+		print(ORANGE .. "Use /pefontsize to set a new font size for most text within the addon" .. ColorClose)
 		print(ORANGE ..
 			"Alert potential customers while closed: If this is checked off you will still get notified of potential customers or auto invite them if you have the main window closed, otherwise the main window must be open for features to work" ..
 			ColorClose)
@@ -13900,10 +15773,10 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 			"Include all channels: By default only the current City's chat and any /say or /yell messages will trigger potential customers, however checking this off will search all chat channels for potential customers such as Trade or LFG" ..
 			ColorClose)
 		print(ORANGE ..
-			"Msg Settings: Setup the automatic messages based on the listed event (player invited, trade started, tip received, etc)" ..
+			"Msg Settings: Set up the automatic messages based on the listed event (player invited, trade started, tip received, etc)" ..
 			ColorClose)
 		print(ORANGE ..
-			"Msg Settings: Adding the word CUSTOMER in all caps will be replaced by the relevant customers name" ..
+			"Msg Settings: Adding the word CUSTOMER in all caps will be replaced by the relevant customer's name" ..
 			ColorClose)
 		print(ORANGE ..
 			"Tip Msg Settings: Adding the word MONEY will be replaced by the amount of money received from a trade" ..
@@ -13914,19 +15787,19 @@ SlashCmdList["PROENCHANTERSHELP"] = function(msg)
 			"Try them with /pe msgtest [text], which whispers you the result" ..
 			ColorClose)
 		print(ORANGE ..
-			"Auto Raid Icon: When a player joins your party it will set your raid icon to the selected icon so customers can spot you easier" ..
+			"Raid Icon Button: When a player joins your party you get the selected raid icon so customers can spot you more easily (on WoW Forever click the button that appears, hold right click and drag to move it)" ..
 			ColorClose)
 		print(ORANGE ..
 			"Enchant List Check Boxes: Checking an enchant off will display it in the main enchants window, unchecking will hide it" ..
 			ColorClose)
 		print(ORANGE ..
-			"This way if you want to hide irrelevant enchants to lower the amount of buttons in the enchants window you can (ie hide minor striking weapon enchant so that when filtering for striking you only see lesser and above)" ..
+			"This way if you want to hide irrelevant enchants to lower the amount of buttons in the enchants window you can (e.g. hide minor striking weapon enchant so that when filtering for striking you only see lesser and above)" ..
 			ColorClose)
 		print(ORANGE ..
 			"Reset Msgs button: This will reset all of the Msg text to their originals included with the addon" ..
 			ColorClose)
 		print(ORANGE ..
-			"Sync Recipes button: With the default Enchanting window open, this will allow you to sync the available enchant buttons to your learned recipes (Really handy for season of discovery as available recipes are limited per phase)" ..
+			"Sync Recipes button: With the default Enchanting window open, this will allow you to sync the available enchant buttons to your learned recipes (Really handy for Season of Discovery as available recipes are limited per phase)" ..
 			ColorClose)
 		print(ORANGE ..
 			"It's recommended to start off by doing a recipe sync so that you can see only valid available enchants, and then modifying the remaining checked off recipes to meet your goals and preferences" ..
@@ -13963,6 +15836,7 @@ end
 
 -- Event handler function for chat and TRADES
 function ProEnchanters_OnChatEvent(self, event, ...)
+	-- Bookmark - maybe make this an option to enable/disable this in instances
 	if IsInInstance() == true then
 		return
 	end
@@ -13999,7 +15873,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "invitemessage" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 										SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -14014,7 +15888,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 								end
 								-- proceed with whisper strings
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "invitemessage" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 									SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -14035,7 +15909,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "invitemessage" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 										SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -14051,7 +15925,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 
 								-- proceed with whisper strings
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "invitemessage" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 									SendChatMessage(autoInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -14060,423 +15934,20 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 					end
 				end
 			--end
-		elseif string.find(text, localPlayerJoinsParty, 1, true) then
-
-			if GroupLeaderCheck() == false then
-				return
-			end
-			
-			local matchString = ""
+		elseif string.find(text, localPlayerJoinsParty, 1, true) or string.find(text, localPlayerJoinsRaid, 1, true) then
+			-- A player joined your party or raid: welcome message and work order (PEOnPlayerJoinedGroup)
+			local isRaid = not string.find(text, localPlayerJoinsParty, 1, true)
+			local joinText = isRaid and localPlayerJoinsRaid or localPlayerJoinsParty
+			local matchString
 			if LocalLanguage == "Korean" or LocalLanguage == "Taiwanese" or LocalLanguage == "Chinese" then
-				matchString = "(.+)" .. localPlayerJoinsParty
+				matchString = "(.+)" .. joinText
 			else
-				matchString = "(.+) " .. localPlayerJoinsParty
+				matchString = "(.+) " .. joinText
 			end
 			local playerName = string.match(text, matchString)
-			-- Create Msg Logging for player if doesn't exist
-			local name = string.lower(playerName)
-			PECheckIfMsgShouldLog(name, "groupjoin")
-
-			if ProEnchantersCharOptions["WorkWhileClosed"] == true then
-				PESetPlayerRaidIcon(PESetRaidIcon)
-				if ProEnchantersOptions["EnablePartyJoinSound"] == true then
-					PESound(ProEnchantersOptions["PartyJoinSound"])
-				end
-				if ProEnchantersOptions["DelayWorkOrder"] == true then --and NonAddonInvite == true then
-					WorkOrderPopup(playerName)
-				elseif ProEnchantersOptions["WelcomeMsg"] then
-					local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-					local capPlayerName = CapFirstLetter(playerName)
-					local FullWelcomeMsg = string.gsub(WelcomeMsg, "CUSTOMER", capPlayerName)
-					if FullWelcomeMsg == "" then
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty (wwc no welcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					elseif ProEnchantersOptions["WhisperWelcomeMsg"] == true then
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							--NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty (wwc whisperwelcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					else
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-							SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty (wwc)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					end
-				else
-					local capPlayerName = CapFirstLetter(playerName)
-					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
-						IsInRaid() and "RAID" or "PARTY")
-					local playerName = string.lower(playerName)
-					if ProEnchantersOptions["DebugLevel"] == 50 then
-						-- line to add to table
-						local debugline = "LocalPlayerJoinsParty (wwc)"
-						if playerName then
-							debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-						else
-							debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-						end
-						-- Add to table
-						table.insert(ProEnchantersTables["DebugResult"], debugline)
-					end
-					CreateCusWorkOrder(playerName)
-				end
-				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
-					local playerName = string.lower(playerName)
-					playerName = CapFirstLetter(playerName)
-					ProEnchantersCustomerNameEditBox:SetText(playerName)
-				end
-			elseif ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
-				PESetPlayerRaidIcon(PESetRaidIcon)
-				if ProEnchantersOptions["EnablePartyJoinSound"] == true then
-					PESound(ProEnchantersOptions["PartyJoinSound"])
-				end
-				if ProEnchantersOptions["DelayWorkOrder"] == true then-- and NonAddonInvite == true then
-					WorkOrderPopup(playerName)
-				elseif ProEnchantersOptions["WelcomeMsg"] then
-					local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-					local capPlayerName = CapFirstLetter(playerName)
-					local FullWelcomeMsg = string.gsub(WelcomeMsg, "CUSTOMER", capPlayerName)
-					if FullWelcomeMsg == "" then
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty (blank welcome msg)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					elseif ProEnchantersOptions["WhisperWelcomeMsg"] == true then
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then-- and NonAddonInvite == true then
-							-- NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-							SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty (whisper welcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					else
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-							SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsParty"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					end
-				else
-					local capPlayerName = CapFirstLetter(playerName)
-					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
-						IsInRaid() and "RAID" or "PARTY")
-					local playerName = string.lower(playerName)
-					if ProEnchantersOptions["DebugLevel"] == 50 then
-						-- line to add to table
-						local debugline = "LocalPlayerJoinsParty"
-						if playerName then
-							debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-						else
-							debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-						end
-						-- Add to table
-						table.insert(ProEnchantersTables["DebugResult"], debugline)
-					end
-					CreateCusWorkOrder(playerName)
-				end
-				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
-					local playerName = string.lower(playerName)
-					playerName = CapFirstLetter(playerName)
-					ProEnchantersCustomerNameEditBox:SetText(playerName)
-				end
+			if playerName then
+				PEOnPlayerJoinedGroup(playerName, isRaid and "raid" or "party")
 			end
-			--NonAddonInvite = false
-		elseif string.find(text, localPlayerJoinsRaid, 1, true) then
-			if GroupLeaderCheck() == false then
-				return
-			end
-
-			local matchString = ""
-			if LocalLanguage == "Korean" or LocalLanguage == "Taiwanese" or LocalLanguage == "Chinese" then
-				matchString = "(.+)" .. localPlayerJoinsRaid
-			else
-				matchString = "(.+) " .. localPlayerJoinsRaid
-			end
-			local playerName = string.match(text, matchString)
-			-- Create Msg Logging for player if doesn't exist
-			local name = string.lower(playerName)
-			PECheckIfMsgShouldLog(name, "groupjoin")
-
-			if ProEnchantersCharOptions["WorkWhileClosed"] == true then
-				PESetPlayerRaidIcon(PESetRaidIcon)
-				if ProEnchantersOptions["EnablePartyJoinSound"] == true then
-					PESound(ProEnchantersOptions["PartyJoinSound"])
-				end
-				if ProEnchantersOptions["DelayWorkOrder"] == true then --and NonAddonInvite == true then
-					WorkOrderPopup(playerName)
-				elseif ProEnchantersOptions["WelcomeMsg"] then
-					local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-					local capPlayerName = CapFirstLetter(playerName)
-					local FullWelcomeMsg = string.gsub(WelcomeMsg, "CUSTOMER", capPlayerName)
-					if FullWelcomeMsg == "" then
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid (wwc no welcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					elseif ProEnchantersOptions["WhisperWelcomeMsg"] == true then
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							--NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-							SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid (wwc whisperwelcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					else
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then -- and NonAddonInvite == true then
-							--NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid (wwc)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					end
-				else
-					local capPlayerName = CapFirstLetter(playerName)
-					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
-						IsInRaid() and "RAID" or "PARTY")
-					local playerName = string.lower(playerName)
-					if ProEnchantersOptions["DebugLevel"] == 50 then
-						-- line to add to table
-						local debugline = "LocalPlayerJoinsRaid (wwc)"
-						if playerName then
-							debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-						else
-							debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-						end
-						-- Add to table
-						table.insert(ProEnchantersTables["DebugResult"], debugline)
-					end
-					CreateCusWorkOrder(playerName)
-				end
-				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
-					local playerName = string.lower(playerName)
-					playerName = CapFirstLetter(playerName)
-					ProEnchantersCustomerNameEditBox:SetText(playerName)
-				end
-			elseif ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
-				PESetPlayerRaidIcon(PESetRaidIcon)
-				if ProEnchantersOptions["EnablePartyJoinSound"] == true then
-					PESound(ProEnchantersOptions["PartyJoinSound"])
-				end
-				if ProEnchantersOptions["DelayWorkOrder"] == true then --and NonAddonInvite == true then
-					WorkOrderPopup(playerName)
-				elseif ProEnchantersOptions["WelcomeMsg"] then
-					local WelcomeMsg = ProEnchantersOptions["WelcomeMsg"]
-					local capPlayerName = CapFirstLetter(playerName)
-					local FullWelcomeMsg = string.gsub(WelcomeMsg, "CUSTOMER", capPlayerName)
-					if FullWelcomeMsg == "" then
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid (no welcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					elseif ProEnchantersOptions["WhisperWelcomeMsg"] == true then
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							--NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-							SendChatMessage(FullWelcomeMsg, "WHISPER", nil, playerName)
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid (whisperwelcome)"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					else
-						if ProEnchantersOptions["NoWelcomeManualInvites"] == true then --and NonAddonInvite == true then
-							--NonAddonInvite = false
-							if CheckIfAddonInvited(capPlayerName) == true then
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-								RemoveFromAddonInvited(capPlayerName)
-							end
-						else
-								SendChatMessage(FullWelcomeMsg, IsInRaid() and "RAID" or "PARTY")
-						end
-						local playerName = string.lower(playerName)
-						if ProEnchantersOptions["DebugLevel"] == 50 then
-							-- line to add to table
-							local debugline = "LocalPlayerJoinsRaid"
-							if playerName then
-								debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-							else
-								debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-							end
-							-- Add to table
-							table.insert(ProEnchantersTables["DebugResult"], debugline)
-						end
-						CreateCusWorkOrder(playerName)
-					end
-				else
-					local capPlayerName = CapFirstLetter(playerName)
-					SendChatMessage(
-						"Hello there " .. capPlayerName .. " o/, feel free to trade when ready!",
-						IsInRaid() and "RAID" or "PARTY")
-					local playerName = string.lower(playerName)
-					if ProEnchantersOptions["DebugLevel"] == 50 then
-						-- line to add to table
-						local debugline = "LocalPlayerJoinsRaid"
-						if playerName then
-							debugline = debugline .. " CreateCusWorkOrder for : " .. playerName
-						else
-							debugline = debugline .. " CreateCusWorkOrder for invalid customerName"
-						end
-						-- Add to table
-						table.insert(ProEnchantersTables["DebugResult"], debugline)
-					end
-					CreateCusWorkOrder(playerName)
-				end
-				if ProEnchantersCustomerNameEditBox:GetText() == nil or ProEnchantersCustomerNameEditBox:GetText() == "" then
-					local playerName = string.lower(playerName)
-					playerName = CapFirstLetter(playerName)
-					ProEnchantersCustomerNameEditBox:SetText(playerName)
-				end
-			end
-			--NonAddonInvite = false
 		elseif string.find(text, localPlayerInGroup, 1, true) then
 			--if AddonInvite == false then -- Not sure if this is still needed with the new NoWelcomeManualInvites setting
 			--	NonAddonInvite = true
@@ -14523,7 +15994,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "invitemessage" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 										SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -14540,7 +16011,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 								-- proceed with whisper strings
 
 								local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-								if addonInviteCheck == true and addonInviteType == "invitemessage" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 									SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 									UpdateAddonInvited(playerName, "msgsent")
 								end
@@ -14564,7 +16035,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									end
 									-- proceed with whisper strings
 									local addonInviteCheck, addonInviteType = CheckIfAddonInvited(playerName)
-									if addonInviteCheck == true and addonInviteType == "invitemessage" then
+									if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 										SendChatMessage(FailInvMsg2, "WHISPER", nil, playerName)
 										UpdateAddonInvited(playerName, "msgsent")
 									end
@@ -14596,7 +16067,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 									print("Invite Check: " .. tostring(addonInviteCheck))
 									print("Invite Type: " .. tostring(addonInviteType))
 								end
-								if addonInviteCheck == true and addonInviteType == "invitemessage" then
+								if addonInviteCheck == true and addonInviteType == "invitemessage" and PEAddonInviteFresh(playerName) then
 									if ProEnchantersOptions["DebugLevel"] == 50 then
 										print("test 5")
 									end
@@ -15090,19 +16561,11 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 		local enchantKey = ""
 		local languageId = ""
 
-		-- Add to message logs
-		if event == "CHAT_MSG_PARTY" then
-			local msgtype ="party"
-			PELogMsg(author3, msg, msgtype)
-		elseif event == "CHAT_MSG_RAID" then
-			local msgtype ="raid"
-			PELogMsg(author3, msg, msgtype)
-		elseif event == "CHAT_MSG_PARTY_LEADER" then
-			local msgtype ="party"
-			PELogMsg(author3, msg, msgtype)
-		elseif event == "CHAT_MSG_RAID_LEADER" then
-			local msgtype ="raid"
-			PELogMsg(author3, msg, msgtype)
+		-- Add to message logs (your own line goes under the customers in the group, see PELogOwnGroupLine)
+		local logType = (event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_PARTY_LEADER") and "party"
+			or (event == "CHAT_MSG_RAID" or event == "CHAT_MSG_RAID_LEADER") and "raid" or nil
+		if logType and not PELogOwnGroupLine(author2, msg, logType) then
+			PELogMsg(author3, msg, logType)
 		end
 
 		if string.find(msg, "!", 1, true) then
@@ -15191,7 +16654,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				if ProEnchantersCharOptions.filters[enchantKey] == true then
 					local enchName, enchStats = GetEnchantName(enchantKey, languageId)
 					local matsReq = ProEnchants_GetReagentList(enchantKey)
-					local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+					local msgReq = PEPlainEnchantName(enchName) .. enchStats .. " Mats Required: " .. matsReq
 					if event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_PARTY_LEADER" or event == "CHAT_MSG_RAID_LEADER" then
 						SendChatMessage(msgReq, IsInRaid() and "RAID" or "PARTY")
 						customcmdFound = 2
@@ -15205,8 +16668,9 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 					local enchName, enchStats = GetEnchantName(enchantKey)
 					local enchNameLocalized, _ = GetEnchantName(enchantKey)
 					local enchType = string.match(enchName, "%-%s*(.+)")
-					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$")
-					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s")
+					-- a one-word enchant ("Crusader") is its own last word (15.2.3: this was an error)
+					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$") or enchType
+					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s") or ""
 					local recommendations = {} -- Use a table to store unique recommendations
 
 					for k, v in pairs(EnchantsName) do
@@ -15245,15 +16709,15 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							.key                                      -- This is not directly used below but corrected for clarity
 						local enchName, enchStats = GetEnchantName(enchKey, languageId) -- Assuming GetEnchantName function uses enchKey correctly
 						if enchRecommends == "" then
-							enchRecommends = enchName .. enchStats
+							enchRecommends = PEPlainEnchantName(enchName) .. enchStats
 						else
-							enchRecommends = enchRecommends .. ", " .. enchName .. enchStats
+							enchRecommends = enchRecommends .. ", " .. PEPlainEnchantName(enchName) .. enchStats
 						end
 					end
 
 					if enchRecommends ~= "" then
-						local msgReq = enchNameLocalized ..
-							enchStats .. " not available, here's some similar enchants for " .. enchSlot .. "'s:"
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
+							enchStats .. " not available, here are some similar enchants for " .. enchSlot .. "'s:"
 						local msgRecs = enchRecommends
 						if string.len(msgRecs) <= 255 then
 							if event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_PARTY_LEADER" or event == "CHAT_MSG_RAID_LEADER" then
@@ -15304,7 +16768,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							end
 						end
 					else
-						local msgReq = enchNameLocalized ..
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
 							enchStats ..
 							" not available and I couldn't find anything similar, would you like something else?"
 						if event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_PARTY_LEADER" or event == "CHAT_MSG_RAID_LEADER" then
@@ -15319,7 +16783,7 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 					end
 				else
 					local msgReq =
-					"No Enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
+					"No enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
 					if event == "CHAT_MSG_PARTY" or event == "CHAT_MSG_RAID" or event == "CHAT_MSG_PARTY_LEADER" or event == "CHAT_MSG_RAID_LEADER" then
 						SendChatMessage(msgReq, IsInRaid() and "RAID" or "PARTY")
 						customcmdFound = 2
@@ -15437,15 +16901,16 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				if ProEnchantersCharOptions.filters[enchantKey] == true then
 					local enchName, enchStats = GetEnchantName(enchantKey, languageId)
 					local matsReq = ProEnchants_GetReagentList(enchantKey)
-					local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+					local msgReq = PEPlainEnchantName(enchName) .. enchStats .. " Mats Required: " .. matsReq
 					SendChatMessage(msgReq, "WHISPER", nil, author2)
 					return
 				elseif ProEnchantersCharOptions.filters[enchantKey] == false then
 					local enchName, enchStats = GetEnchantName(enchantKey)
 					local enchNameLocalized, _ = GetEnchantName(enchantKey)
 					local enchType = string.match(enchName, "%-%s*(.+)")
-					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$")
-					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s")
+					-- a one-word enchant ("Crusader") is its own last word (15.2.3: this was an error)
+					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$") or enchType
+					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s") or ""
 					local recommendations = {} -- Use a table to store unique recommendations
 
 					for k, v in pairs(EnchantsName) do
@@ -15484,15 +16949,15 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							.key                                      -- This is not directly used below but corrected for clarity
 						local enchName, enchStats = GetEnchantName(enchKey, languageId) -- Assuming GetEnchantName function uses enchKey correctly
 						if enchRecommends == "" then
-							enchRecommends = enchName .. enchStats
+							enchRecommends = PEPlainEnchantName(enchName) .. enchStats
 						else
-							enchRecommends = enchRecommends .. ", " .. enchName .. enchStats
+							enchRecommends = enchRecommends .. ", " .. PEPlainEnchantName(enchName) .. enchStats
 						end
 					end
 
 					if enchRecommends ~= "" then
-						local msgReq = enchNameLocalized ..
-							enchStats .. " not available, here's some similar enchants for " .. enchSlot .. "'s:"
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
+							enchStats .. " not available, here are some similar enchants for " .. enchSlot .. "'s:"
 						local msgRecs = enchRecommends
 						if string.len(msgRecs) <= 255 then
 							SendChatMessage(msgReq, "WHISPER", nil, author2)
@@ -15513,14 +16978,14 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							SendChatMessage(msgRecs3, "WHISPER", nil, author2)
 						end
 					else
-						local msgReq = enchNameLocalized ..
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
 							enchStats ..
 							" not available and I couldn't find anything similar, would you like something else?"
 						SendChatMessage(msgReq, "WHISPER", nil, author2)
 					end
 				else
 					local msgReq =
-					"No Enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
+					"No enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
 					SendChatMessage(msgReq, "WHISPER", nil, author2)
 				end
 				cmdFound = true
@@ -15595,6 +17060,9 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 		local msg2 = "Whispered: " .. msgLower
 		local author = string.gsub(author2, "%-.*", "")
 		local author3 = string.lower(author)
+
+		-- every whisper you send (yours and the addon's) goes in the Msg Log under who it went to
+		PELogMsg(author3, msg, "whisperto")
 		cmdFound = false
 		local startPos, endPos = string.find(msg, "!")
 		local isPartyFull = MaxPartySizeCheck()
@@ -15683,15 +17151,16 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 				if ProEnchantersCharOptions.filters[enchantKey] == true then
 					local enchName, enchStats = GetEnchantName(enchantKey, languageId)
 					local matsReq = ProEnchants_GetReagentList(enchantKey)
-					local msgReq = enchName .. enchStats .. " Mats Required: " .. matsReq
+					local msgReq = PEPlainEnchantName(enchName) .. enchStats .. " Mats Required: " .. matsReq
 					SendChatMessage(msgReq, "WHISPER", nil, author2)
 					return
 				elseif ProEnchantersCharOptions.filters[enchantKey] == false then
 					local enchName, enchStats = GetEnchantName(enchantKey)
 					local enchNameLocalized, _ = GetEnchantName(enchantKey)
 					local enchType = string.match(enchName, "%-%s*(.+)")
-					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$")
-					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s")
+					-- a one-word enchant ("Crusader") is its own last word (15.2.3: this was an error)
+					local enchTypeSpecific = string.match(enchType, ".+%s(%w+)$") or enchType
+					local enchSlot = string.match(enchName, "^Enchant%s+([%w%s-]-)%s-%s") or ""
 					local recommendations = {} -- Use a table to store unique recommendations
 
 					for k, v in pairs(EnchantsName) do
@@ -15730,15 +17199,15 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							.key                                      -- This is not directly used below but corrected for clarity
 						local enchName, enchStats = GetEnchantName(enchKey, languageId) -- Assuming GetEnchantName function uses enchKey correctly
 						if enchRecommends == "" then
-							enchRecommends = enchName .. enchStats
+							enchRecommends = PEPlainEnchantName(enchName) .. enchStats
 						else
-							enchRecommends = enchRecommends .. ", " .. enchName .. enchStats
+							enchRecommends = enchRecommends .. ", " .. PEPlainEnchantName(enchName) .. enchStats
 						end
 					end
 
 					if enchRecommends ~= "" then
-						local msgReq = enchNameLocalized ..
-							enchStats .. " not available, here's some similar enchants for " .. enchSlot .. "'s:"
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
+							enchStats .. " not available, here are some similar enchants for " .. enchSlot .. "'s:"
 						local msgRecs = enchRecommends
 						if string.len(msgRecs) <= 255 then
 							SendChatMessage(msgReq, "WHISPER", nil, author2)
@@ -15759,14 +17228,14 @@ function ProEnchanters_OnChatEvent(self, event, ...)
 							SendChatMessage(msgRecs3, "WHISPER", nil, author2)
 						end
 					else
-						local msgReq = enchNameLocalized ..
+						local msgReq = PEPlainEnchantName(enchNameLocalized) ..
 							enchStats ..
 							" not available and I couldn't find anything similar, would you like something else?"
 						SendChatMessage(msgReq, "WHISPER", nil, author2)
 					end
 				else
 					local msgReq =
-					"No Enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
+					"No enchant with that name found, please make sure you're using the specific enchant name such as !enchant chest - lesser stats"
 					SendChatMessage(msgReq, "WHISPER", nil, author2)
 				end
 				cmdFound = true
@@ -15791,10 +17260,12 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		--: Get players name that requested the trade
 		--: Target Player and update WorkOrderFrame
 	elseif event == "TRADE_SHOW" then
+		-- 15.2.8: "Use all mats?" left on for someone else: off (with "Turn off 'Use All Mats' after every trade")
+		PEUseAllMatsTradeShow()
 
 		-- Disable trade window stuff here
 		if ProEnchantersOptions["disabletradestuff"] == false then
-			if IsInInstance() ~= true then
+			--if IsInInstance() ~= true then
 				if UnitAffectingCombat("player") ~= true then
 					if ProEnchantersWorkOrderFrame and ProEnchantersWorkOrderFrame:IsVisible() then
 						frame:Show()
@@ -15807,7 +17278,7 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 						lowerframe:Show()
 					end
 				end
-			end
+			--end
 		end
 
 		PEStartTradeSession() -- forgets the last trade and reads who this one is with
@@ -15970,6 +17441,8 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 			local capCustomerName = CapFirstLetter(customerName)
 			ProEnchantersCustomerNameEditBox:SetText(capCustomerName)
 		end
+		-- "Move your trade partner's work order to the top" (Settings > General): their work order goes first
+		PEWorkOrderTraded(customerName)
 		if ProEnchantersOptions["DebugLevel"] == 66 then
 			print("Loading trade window buttons - not slot specific")
 		end
@@ -15994,6 +17467,10 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		if PETradeSnapshotAllowed() then
 			PlayerMoney = GetPlayerTradeMoney()
 			TargetMoney = GetTargetTradeMoney()
+		end
+		-- 15.2.5: the enchant's price line turns green once their gold covers it
+		if TradeFrame and TradeFrame:IsShown() and PETradeCustomer and PETradeCustomer() then
+			ProEnchantersUpdateTradeWindowText(PETradeCustomer())
 		end
 		--Items Traded Start
 	elseif (event == "TRADE_PLAYER_ITEM_CHANGED") or (event == "TRADE_TARGET_ITEM_CHANGED") then
@@ -16078,6 +17555,8 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 				end
 				ProEnchantersLoadTradeWindowFrame(customerName)
 			end
+			-- 15.2.5: the enchant's price line once the enchant is on their item
+			ProEnchantersUpdateTradeWindowText(customerName)
 		end
 
 		if eventSlot == 7 then
@@ -16098,6 +17577,15 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 	elseif (event == "TRADE_ACCEPT_UPDATE") then
 		local playerAccepted, targetAccepted = ...
 		PECaptureTradeWho()
+		if PETradeLocked then
+			if playerAccepted ~= 1 and targetAccepted ~= 1 then
+				PETradeLockReset = true -- the window is emptying after the trade, or the trade did not go through
+			elseif PETradeLockReset then
+				-- accepted again: the trade did not go through and is still open, read it again
+				PETradeLocked = false
+				PETradeLockReset = false
+			end
+		end
 		-- once both have accepted or the window has closed, the money and items in the trade are final:
 		-- this event's reading goes into a scratch copy and the recorded trade is put back afterwards
 		local keptTrade
@@ -16199,6 +17687,7 @@ function ProEnchanters_OnTradeEvent(self, event, ...)
 		elseif (msg == ERR_TRADE_COMPLETE) then
 			local expense = ProEnchantersTradeWindowFrame.expenseBox:GetText()
 			PEdoTrade(expense)
+			PEUseAllMatsOff() -- 15.2.8: with "Turn off 'Use All Mats' after every trade"
 		end
 	elseif event == "TRADE_CLOSED" then
 		-- the recorded trade is kept: "Trade complete" can arrive after the window has closed
@@ -16234,6 +17723,11 @@ local function HideAllFrames()
 	ProEnchantersTriggersFrame:Hide()
 	if ProEnchantersIgnoredPlayersFrame then ProEnchantersIgnoredPlayersFrame:Hide() end
 	if ProEnchantersEnchantTriggersFrame then ProEnchantersEnchantTriggersFrame:Hide() end
+	if ProEnchantersQuestionTriggersFrame then ProEnchantersQuestionTriggersFrame:Hide() end
+		if ProEnchantersBreakdownFrame then ProEnchantersBreakdownFrame:Hide() end
+		if ProEnchantersOtherServicesFrame then ProEnchantersOtherServicesFrame:Hide() end
+		if ProEnchantersDataFrame and ProEnchantersDataFrame.peFromSettings then ProEnchantersDataFrame:Hide() end
+		if ProEnchantersBotCounterFrame and ProEnchantersBotCounterFrame.peFromSettings then ProEnchantersBotCounterFrame:Hide() end
 	ProEnchantersWhisperTriggersFrame:Hide()
 	ProEnchantersImportFrame:Hide()
 	ProEnchantersGoldFrame:Hide()
@@ -16273,13 +17767,14 @@ PEAddonChannelsToWatch = { "layercake" }
 
 -- LayerCake line format, on the LCakerelay / LCakezone chat channels or as an addon whisper:
 --   LCR~layer~origin~channelKey~zone~text     (the whisper version starts with MSG~ instead)
+-- The layer field carries the relayer's ruleset since LayerCake 0.98: "U4709@15"
 local function PEParseLayerCake(payload)
 	if type(payload) ~= "string" then return nil end
-	local tag, _, origin, key, _, text = strsplit("~", payload, 6)
+	local tag, layer, origin, key, zone, text = strsplit("~", payload, 6)
 	if (tag ~= "LCR" and tag ~= "MSG") or not origin or not key or not text or text == "" then
 		return nil
 	end
-	return text, origin, key
+	return text, origin, key, layer, zone
 end
 
 PEAddonChannelSources = {
@@ -16287,7 +17782,9 @@ PEAddonChannelSources = {
 		chatChannels = { "lcakerelay", "lcakezone" },  -- lowercase parts of the custom channel names
 		ignoreChannels = { "lcakebcn" },               -- pings: never treated as chat
 		addonPrefix = "LayerCakeComms",
-		parse = PEParseLayerCake,                      -- returns text, origin, channelKey
+		parse = PEParseLayerCake,                      -- returns text, origin, channelKey, layer, zone
+		unreachable = PELayerCakeLineUnreachable,      -- another ruleset or faction: nobody there can be invited
+		learn = PELearnLayerCakeRuleset,               -- pings that say which ruleset a relayer is on
 		-- LayerCake channel key -> the matching ProEnchantersOptions.AllChannels setting
 		channelMap = {
 			trade = "TradeChannel",
@@ -16394,7 +17891,7 @@ local function PEAddonCleanName(name)
 end
 
 -- Same steps as the per-channel blocks in the existing handler
-local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin, key, relayer)
+local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin, key, relayer, layer, zone)
 	local options = ProEnchantersOptions
 	if not options or not options.AllChannels then return end
 
@@ -16415,12 +17912,39 @@ local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin,
 	local me1 = string.lower(PEAddonCleanName(UnitName("player") or ""))
 	local me2 = string.lower(PEAddonCleanName((GetUnitName and GetUnitName("player", true)) or ""))
 	if author3 == me1 or author3 == me2 then return end
+
+	-- 15.2.7: Ignored Players (and Global Ignore List when used): a relayed line from them is skipped before anything
+	-- else (no reachability check whisper, no invite, no pop up)
+	if PEIsIgnoredPlayer(author2) then
+		if options["DebugLevel"] == 99 or options["DebugLevel"] == 88 then
+			print("Addon channel: skipped " .. author2 .. ", on the Ignored Players list")
+		end
+		return
+	end
+
+	-- a line from another ruleset (or faction) can never lead to an invite: those players can't be reached
+	if source.unreachable then
+		local skip, why = source.unreachable(layer, zone, relayer)
+		if skip then
+			if options["DebugLevel"] == 99 then
+				print("Addon channel: skipped " .. author2 .. ", " .. tostring(why))
+			end
+			return
+		end
+	end
 	if PEAddonRelayerLimited(relayer or origin) then return end
 
 	local msg = PEAddonDecodeTokens(PEAddonCleanWire(rawText))
 	if msg == "" then return end
 	if PEAddonWasSeen(origin, msg) then return end
 	PEAddonRecordSeen(origin, msg)
+	-- the game already said it can't find this player: don't invite them again every time they repeat their request
+	if PEIsUnreachable(origin) then
+		if options["DebugLevel"] == 99 then
+			print("Addon channel: skipped " .. author2 .. ", the game could not find them when they were last invited")
+		end
+		return
+	end
 
 	local msgtype = "invitemessage"
 	local label = sourceName .. "/" .. tostring(key)
@@ -16444,7 +17968,9 @@ local function PEProcessAddonChannelLine(sourceName, source, rawText, rawOrigin,
 					return
 				end
 				--print("Potential customer fired for: " .. author3 .. " " .. author2 .. " "  .. msg .. " "  .. msgtype)
-				PEPotentialCustomerInvite(author3, author2, msg, msgtype)
+				PENoteRelayOrigin(author2)
+				-- checked first with a hidden whisper: a player on another ruleset never gets an invite or a pop up
+				PEProbeThenInvite(author3, author2, msg, msgtype)
 				break
 			end
 		end
@@ -16519,12 +18045,13 @@ PEAddonChannelFrame:SetScript("OnEvent", function(self, event, ...)
 
 		local sourceName, source = PEAddonMatchChatChannel(chanName)
 		if source then
-			local text, origin, key = source.parse(msg)
+			local text, origin, key, layer, zone = source.parse(msg)
 			if text then
-				PEProcessAddonChannelLine(sourceName, source, text, origin, key, cleanAuthor)
+				PEProcessAddonChannelLine(sourceName, source, text, origin, key, cleanAuthor, layer, zone)
 			end
 		elseif not PEAddonIsIgnoredChannel(chanName) then
 			PEAddonRecordSeen(cleanAuthor, msg)  -- a normal channel line: remember it for the duplicate check
+			PEClearUnreachable(cleanAuthor)       -- heard them here, so they can be reached
 		end
 
 	elseif event == "CHAT_MSG_ADDON" then
@@ -16533,9 +18060,11 @@ PEAddonChannelFrame:SetScript("OnEvent", function(self, event, ...)
 		for _, sourceName in ipairs(PEAddonChannelsToWatch) do
 			local source = PEAddonChannelSources[sourceName]
 			if source and source.addonPrefix == prefix and PEAddonSourceEnabled(sourceName) then
-				local text, origin, key = source.parse(payload)
+				local relayer = (string.gsub(tostring(sender), "%-.*", ""))
+				if source.learn then source.learn(payload, relayer) end
+				local text, origin, key, layer, zone = source.parse(payload)
 				if text then
-					PEProcessAddonChannelLine(sourceName, source, text, origin, key, (string.gsub(tostring(sender), "%-.*", "")))
+					PEProcessAddonChannelLine(sourceName, source, text, origin, key, relayer, layer, zone)
 				end
 			end
 		end
@@ -16558,3 +18087,277 @@ SLASH_PEADDONCHANNEL1 = "/peaddonchannel"
 SlashCmdList["PEADDONCHANNEL"] = function(msg)
 	PEToggleAddonChannel(strtrim(string.lower(msg or "")))
 end
+----------------------------------------------------------------------
+-- VERSION CHECK
+-- Every Pro Enchanters user joins a hidden custom channel and, once per
+-- session (login or /reload), sends a hello carrying their version. Anyone
+-- who hears a higher version than their own prints one line saying a new
+-- version is available. Anyone who hears a lower version answers with
+-- theirs, after a short random wait; if someone else answers first with the
+-- same or a higher version, they stay quiet, so one hello gets one answer
+-- no matter how many users are online. Hellos also go to the guild, which
+-- covers players whose channel list is full.
+--   hello:  "H:14.4.6"     answer: "R:14.4.6"
+-- Addon messages on custom channels reach every ruleset of the same faction.
+----------------------------------------------------------------------
+
+PE_VERSION_PREFIX = "PEVersion"
+PE_VERSION_CHANNEL = "ProEnchantersVersion"
+-- {current} = the version this player has, {new} = the newer one (language packs can replace this line)
+PE_VERSION_ALERT_TEXT = "You are using version {current}, version {new} is available."
+
+local peVersionMine            -- this client's version, from the TOC
+local peVersionNotified = false -- the alert has been printed this session
+local peVersionNewest          -- the highest newer version heard so far
+local peVersionHelloSent = false
+local peVersionPendingReply    -- { dist = ..., target = ... } while waiting to answer
+local peVersionAnswered = {}   -- senders already answered this session
+local peVersionLastReply = 0   -- GetTime() of the last answer, so answers are at most one per 10 seconds
+
+local function PEVersionOfThisClient()
+	if not peVersionMine then
+		local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+		peVersionMine = metadata and metadata("ProEnchanters", "Version") or ""
+	end
+	return peVersionMine
+end
+
+-- "14.4.10" -> { 14, 4, 10 }; anything that isn't a number between the dots is ignored
+local function PEVersionParts(version)
+	local parts = {}
+	for number in string.gmatch(tostring(version or ""), "%d+") do
+		parts[#parts + 1] = tonumber(number)
+	end
+	return parts
+end
+
+-- -1 if a is older than b, 0 if the same, 1 if newer; nil if either can't be read
+function PECompareVersions(a, b)
+	local pa, pb = PEVersionParts(a), PEVersionParts(b)
+	if #pa == 0 or #pb == 0 then
+		return nil
+	end
+	for i = 1, math.max(#pa, #pb) do
+		local x, y = pa[i] or 0, pb[i] or 0
+		if x ~= y then
+			return x < y and -1 or 1
+		end
+	end
+	return 0
+end
+
+local function PEVersionChannelId()
+	local id = GetChannelName and GetChannelName(PE_VERSION_CHANNEL)
+	if type(id) == "number" and id > 0 then
+		return id
+	end
+	return nil
+end
+
+local function PEVersionSend(kind, dist, target)
+	if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then
+		return
+	end
+	local payload = kind .. ":" .. PEVersionOfThisClient()
+	pcall(C_ChatInfo.SendAddonMessage, PE_VERSION_PREFIX, payload, dist, target)
+end
+
+-- keeps the hidden channel out of every chat window (its join notices included)
+local function PEVersionHideChannel()
+	if ChatFrame_RemoveChannel then
+		for i = 1, (tonumber(NUM_CHAT_WINDOWS) or 10) do
+			local frame = _G["ChatFrame" .. i]
+			if frame then
+				pcall(ChatFrame_RemoveChannel, frame, PE_VERSION_CHANNEL)
+			end
+		end
+	end
+end
+
+if ChatFrame_AddMessageEventFilter then
+	local function hideVersionChannelNotice(_, _, _, _, _, channelString, _, _, _, _, baseName)
+		local name = string.lower(tostring(baseName or channelString or ""))
+		if string.find(name, string.lower(PE_VERSION_CHANNEL), 1, true) then
+			return true
+		end
+		return false
+	end
+	ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL_NOTICE", hideVersionChannelNotice)
+	ChatFrame_AddMessageEventFilter("CHAT_MSG_CHANNEL_NOTICE_USER", hideVersionChannelNotice)
+end
+
+local function PEVersionPrintAlert()
+	if peVersionNotified or not peVersionNewest then
+		return
+	end
+	peVersionNotified = true
+	local text = string.gsub(PE_VERSION_ALERT_TEXT, "{current}", (string.gsub(PEVersionOfThisClient(), "%%", "%%%%")))
+	text = string.gsub(text, "{new}", (string.gsub(peVersionNewest, "%%", "%%%%")))
+	print("|cFF800080ProEnchanters|r: " .. text)
+end
+
+-- a newer version was heard: wait a few seconds for any higher one, then print once
+local function PEVersionHeardNewer(version)
+	if peVersionNotified then
+		return
+	end
+	local first = (peVersionNewest == nil)
+	if first or PECompareVersions(version, peVersionNewest) == 1 then
+		peVersionNewest = version
+	end
+	if first then
+		C_Timer.After(5, PEVersionPrintAlert)
+	end
+end
+
+-- someone older said hello: answer after 2-8 seconds unless someone else answers first
+local function PEVersionScheduleReply(dist, target, sender)
+	if peVersionPendingReply or peVersionAnswered[sender] then
+		return
+	end
+	local now = GetTime and GetTime() or 0
+	if now - peVersionLastReply < 10 and peVersionLastReply > 0 then
+		return
+	end
+	peVersionAnswered[sender] = true
+	local pending = { dist = dist, target = target }
+	peVersionPendingReply = pending
+	C_Timer.After(2 + math.random() * 6, function()
+		if peVersionPendingReply ~= pending then
+			return -- someone with the same or a newer version answered already
+		end
+		peVersionPendingReply = nil
+		peVersionLastReply = GetTime and GetTime() or 0
+		PEVersionSend("R", pending.dist, pending.target)
+	end)
+end
+
+-- channel: say hello on the hidden channel too (only once it is joined); the guild hello goes out once on its own
+local peVersionGuildHelloSent = false
+local function PEVersionSendHello(channel)
+	if channel and not peVersionHelloSent then
+		local channelId = PEVersionChannelId()
+		if channelId then
+			peVersionHelloSent = true
+			PEVersionSend("H", "CHANNEL", channelId)
+		end
+	end
+	if not peVersionGuildHelloSent and IsInGuild and IsInGuild() then
+		peVersionGuildHelloSent = true
+		PEVersionSend("H", "GUILD")
+	end
+end
+
+-- The hidden channel is joined last, so it never takes the number of one of your own channels: a channel gets
+-- the first free number when it is joined, and the game, your saved channels and other addons can still be
+-- joining theirs for a while after you log in. So it waits 15 minutes after login, then until no channel has
+-- been joined or changed for 30 seconds. It is not joined at all when you are in no channels (it would take
+-- /1) or when it would leave you fewer than 2 free channels (the hello still goes to your guild).
+PE_VERSION_JOIN_DELAY = 900
+PE_VERSION_QUIET_TIME = 30
+local peVersionChannelsChangedAt = 0
+local peVersionJoinTries = 0
+
+local function PEVersionChannelCount()
+	if not GetChannelList then
+		return 0
+	end
+	return math.floor(select("#", GetChannelList()) / 3)
+end
+
+local function PEVersionJoinAndHello()
+	peVersionJoinTries = peVersionJoinTries + 1
+	if not PEVersionChannelId() then
+		local now = GetTime and GetTime() or 0
+		local count = PEVersionChannelCount()
+		-- channels are still being joined: wait until it has been quiet (10 tries at most, about 5 more minutes)
+		if peVersionJoinTries < 10 and (count == 0 or now - peVersionChannelsChangedAt < PE_VERSION_QUIET_TIME) then
+			C_Timer.After(PE_VERSION_QUIET_TIME, PEVersionJoinAndHello)
+			return
+		end
+		local limit = tonumber(MAX_WOW_CHAT_CHANNELS) or 10
+		if count == 0 or count > limit - 3 then
+			PEVersionSendHello(false)
+			return
+		end
+		if JoinTemporaryChannel then
+			pcall(JoinTemporaryChannel, PE_VERSION_CHANNEL)
+		end
+	end
+	-- the join takes a moment to finish
+	C_Timer.After(3, function()
+		PEVersionHideChannel()
+		PEVersionSendHello(true)
+	end)
+end
+
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+	pcall(C_ChatInfo.RegisterAddonMessagePrefix, PE_VERSION_PREFIX)
+end
+
+local PEVersionFrame = CreateFrame("Frame", "ProEnchantersVersionFrame")
+PEVersionFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+PEVersionFrame:RegisterEvent("CHAT_MSG_ADDON")
+PEVersionFrame:RegisterEvent("CHANNEL_UI_UPDATE")
+PEVersionFrame:RegisterEvent("CHAT_MSG_CHANNEL_NOTICE")
+PEVersionFrame:SetScript("OnEvent", function(self, event, ...)
+	if event == "CHANNEL_UI_UPDATE" or event == "CHAT_MSG_CHANNEL_NOTICE" then
+		-- a channel was joined, left or changed (ours too, which is fine)
+		peVersionChannelsChangedAt = GetTime and GetTime() or 0
+		return
+	end
+	if event == "PLAYER_ENTERING_WORLD" then
+		local isLogin, isReload = ...
+		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+		-- the guild hello needs no channel
+		C_Timer.After(15, function()
+			PEVersionSendHello(false)
+		end)
+		-- a /reload keeps every channel you were in, so nothing new joins after it
+		C_Timer.After(isReload and 5 or PE_VERSION_JOIN_DELAY, PEVersionJoinAndHello)
+		return
+	end
+
+	local prefix, payload, dist, sender = ...
+	if prefix ~= PE_VERSION_PREFIX or type(payload) ~= "string" then
+		return
+	end
+	local kind, version = string.match(payload, "^(%a):(.+)$")
+	if not kind then
+		return
+	end
+	local senderName = string.gsub(tostring(sender or ""), "%-.*", "")
+	local me = UnitName and UnitName("player")
+	if senderName == "" or senderName == me then
+		return
+	end
+	local mine = PEVersionOfThisClient()
+	local cmp = PECompareVersions(version, mine)
+	if cmp == nil then
+		return
+	end
+
+	if cmp == 1 then
+		PEVersionHeardNewer(version)
+	end
+	if cmp >= 0 then
+		-- someone as new or newer has spoken: nobody needs our answer
+		if kind == "R" then
+			peVersionPendingReply = nil
+		end
+		return
+	end
+	-- they're behind us
+	if kind == "H" then
+		local target
+		if dist == "CHANNEL" then
+			target = PEVersionChannelId()
+			if not target then
+				return
+			end
+		elseif dist ~= "GUILD" then
+			return
+		end
+		PEVersionScheduleReply(dist, target, senderName)
+	end
+end)

@@ -114,84 +114,259 @@ function PEExpandMessageVariables(text)
 	return text
 end
 
--- SendChatMessage with the variables above expanded
+-- SendChatMessage with the variables above expanded. The lines are remembered for a few minutes (text -> time), so
+-- Question Triggers never answers a line the addon sent itself when it comes back (a whisper to yourself).
+PE_RECENT_SENT_LINES = {}
+
 function PESendChatMessage(text, ...)
-	return blizzardSendChatMessage(PEExpandMessageVariables(text), ...)
+	local expanded = PEExpandMessageVariables(text)
+	-- materials and enchants as plain text, when those settings are on (Settings > Messages)
+	if PEPlainChatLinks and type(expanded) == "string" and not IsSecret(expanded) then
+		expanded = PEPlainChatLinks(expanded)
+	end
+	if type(expanded) == "string" and not IsSecret(expanded) then
+		PE_RECENT_SENT_LINES[expanded] = GetTime and GetTime() or 0
+	end
+	return blizzardSendChatMessage(expanded, ...)
 end
 
--- FIFO rate-limit queue for multi-line announcements (e.g. one-item-per-line mode).
--- Sends up to PE_CHAT_BURST_LIMIT lines immediately, then paces remaining lines
--- so multi-item work orders do not hit chat throttling or drop trailing lines.
+-- The addon's chat queue: every whisper, party, raid, guild and instance line the addon sends goes through it,
+-- in the order it was asked for.
+--
+-- Two lines sent in the same moment can reach the other player in the wrong order (the server does not keep
+-- the order of lines that arrive together; a line with more item links takes it longer). So a line is only
+-- sent once the game has shown the line before it as sent: our own line coming back to us in chat, which
+-- for a whisper is the "To Bob: ..." line (CHAT_MSG_WHISPER_INFORM). If it does not come back (the player went
+-- offline, chat is locked) the next line goes after PE_CHAT_ECHO_TIMEOUT seconds anyway.
+-- A line with nothing waiting before it goes out right away, as before.
+-- On top of that, for lists of lines (PESendChatLines: work orders, mats lists, long replies), after
+-- PE_CHAT_BURST_LIMIT lines in a row the rest go one per PE_CHAT_LINE_INTERVAL, so the game does not throttle them.
+-- Say, yell, emote and channel lines are never held back (the game only allows them right after a click).
 local PE_CHAT_BURST_LIMIT = 3
 local PE_CHAT_LINE_INTERVAL = 0.35
 local PE_CHAT_BURST_RESET_DELAY = 1.5
+PE_CHAT_ECHO_TIMEOUT = 2
 local peChatQueue = {}
-local peChatTimerActive = false
 local peChatDraining = false
+local peChatPacing = false
 local peChatBurstUsed = 0
 local peChatBurstResetGen = 0
+local peChatWaiting = nil -- the line sent last, until it comes back to us
+local peChatWaitGen = 0
 
--- One queued line. A line that cannot be sent (chat lockdown, a player who went offline) is skipped
--- instead of raising an error inside the timer, which would leave the queue stuck until a /reload.
-local function SendQueuedLine(entry)
-	local ok, err = pcall(PESendChatMessage, entry.text, entry.chatType, nil, entry.target)
-	if not ok and ProEnchantersOptions and ProEnchantersOptions["DebugLevel"] == 88 then
-		print("ProEnchanters: a chat line could not be sent: " .. tostring(err))
+-- the chat events our own line comes back as, by the chat type it was sent with
+local PE_CHAT_ECHO_EVENTS = {
+	WHISPER = { CHAT_MSG_WHISPER_INFORM = true },
+	PARTY = { CHAT_MSG_PARTY = true, CHAT_MSG_PARTY_LEADER = true },
+	RAID = { CHAT_MSG_RAID = true, CHAT_MSG_RAID_LEADER = true },
+	RAID_WARNING = { CHAT_MSG_RAID_WARNING = true },
+	GUILD = { CHAT_MSG_GUILD = true },
+	OFFICER = { CHAT_MSG_OFFICER = true },
+	INSTANCE_CHAT = { CHAT_MSG_INSTANCE_CHAT = true, CHAT_MSG_INSTANCE_CHAT_LEADER = true },
+}
+
+local function ChatNameKey(name)
+	if type(name) ~= "string" or IsSecret(name) then
+		return nil
 	end
+	return string.lower(string.match(name, "^([^%-]+)") or name)
 end
+
+local DrainChatQueue
 
 local function ScheduleBurstReset()
 	peChatBurstResetGen = peChatBurstResetGen + 1
 	local gen = peChatBurstResetGen
 	C_Timer.After(PE_CHAT_BURST_RESET_DELAY, function()
-		if gen == peChatBurstResetGen and not peChatTimerActive then
+		if gen == peChatBurstResetGen and not peChatPacing and #peChatQueue == 0 then
 			peChatBurstUsed = 0
 		end
 	end)
 end
 
-local function DrainChatQueue()
-	if peChatTimerActive or peChatDraining then
+-- The line we wait for is done (it came back, or it never will): on to the next one
+local function ChatLineDone()
+	peChatWaiting = nil
+	peChatWaitGen = peChatWaitGen + 1
+	if #peChatQueue > 0 then
+		DrainChatQueue()
+	end
+end
+
+-- One queued line. A line that cannot be sent (chat lockdown, a player who went offline) is skipped
+-- instead of raising an error inside the timer, which would leave the queue stuck until a /reload.
+-- Will this line come back to us? Not a party or raid line when you are not in a group, nor a guild line
+-- without a guild: the game only answers "You aren't in a party.", so there is nothing to wait for.
+local function ChatLineComesBack(chatType)
+	if not PE_CHAT_ECHO_EVENTS[chatType] then
+		return false
+	end
+	if (chatType == "PARTY" or chatType == "RAID" or chatType == "RAID_WARNING" or chatType == "INSTANCE_CHAT")
+		and IsInGroup and not IsInGroup() then
+		return false
+	end
+	if (chatType == "GUILD" or chatType == "OFFICER") and IsInGuild and not IsInGuild() then
+		return false
+	end
+	return true
+end
+
+local function SendQueuedLine(entry)
+	-- waiting for it before it is sent, so a line that comes back at once is seen too
+	local wait = ChatLineComesBack(entry.chatType) and C_Timer and C_Timer.After
+	if wait then
+		peChatWaiting = entry
+		peChatWaitGen = peChatWaitGen + 1
+		local gen = peChatWaitGen
+		C_Timer.After(PE_CHAT_ECHO_TIMEOUT, function()
+			if gen == peChatWaitGen and peChatWaiting == entry then
+				ChatLineDone()
+			end
+		end)
+	end
+	local ok, err = pcall(PESendChatMessage, entry.text, entry.chatType, entry.language, entry.target)
+	if not ok then
+		if ProEnchantersOptions and ProEnchantersOptions["DebugLevel"] == 88 then
+			print("ProEnchanters: a chat line could not be sent: " .. tostring(err))
+		end
+		-- nothing will come back: no waiting for it
+		if peChatWaiting == entry then
+			peChatWaiting = nil
+			peChatWaitGen = peChatWaitGen + 1
+		end
+	end
+end
+
+DrainChatQueue = function()
+	if peChatDraining or peChatPacing or peChatWaiting then
 		return
 	end
 	if not (C_Timer and C_Timer.After) then
 		peChatDraining = true
 		while #peChatQueue > 0 do
-			local entry = table.remove(peChatQueue, 1)
-			SendQueuedLine(entry)
+			SendQueuedLine(table.remove(peChatQueue, 1))
 		end
 		peChatDraining = false
 		return
 	end
-
 	peChatDraining = true
-	while #peChatQueue > 0 and peChatBurstUsed < PE_CHAT_BURST_LIMIT do
+	while #peChatQueue > 0 and not peChatWaiting do
+		if peChatQueue[1].paced and peChatBurstUsed >= PE_CHAT_BURST_LIMIT then
+			-- a long run of lines: the rest one at a time
+			peChatPacing = true
+			C_Timer.After(PE_CHAT_LINE_INTERVAL, function()
+				peChatPacing = false
+				peChatBurstUsed = PE_CHAT_BURST_LIMIT - 1
+				DrainChatQueue()
+			end)
+			break
+		end
 		local entry = table.remove(peChatQueue, 1)
-		peChatBurstUsed = peChatBurstUsed + 1
+		if entry.paced then
+			peChatBurstUsed = peChatBurstUsed + 1
+			ScheduleBurstReset()
+		end
 		SendQueuedLine(entry)
 	end
 	peChatDraining = false
+end
 
-	if #peChatQueue > 0 then
-		peChatTimerActive = true
-		peChatBurstResetGen = peChatBurstResetGen + 1
-		local onTick
-		onTick = function()
-			local entry = table.remove(peChatQueue, 1)
-			if entry then
-				SendQueuedLine(entry)
-			end
-			if #peChatQueue > 0 then
-				C_Timer.After(PE_CHAT_LINE_INTERVAL, onTick)
-			else
-				peChatTimerActive = false
-				ScheduleBurstReset()
+-- Our own line came back: the next one may go
+local peChatEchoFrame = CreateFrame and CreateFrame("Frame")
+if peChatEchoFrame then
+	for _, events in pairs(PE_CHAT_ECHO_EVENTS) do
+		for event in pairs(events) do
+			pcall(peChatEchoFrame.RegisterEvent, peChatEchoFrame, event)
+		end
+	end
+	pcall(peChatEchoFrame.RegisterEvent, peChatEchoFrame, "CHAT_MSG_SYSTEM")
+	peChatEchoFrame:SetScript("OnEvent", function(self, event, text, name, ...)
+		if event == "CHAT_MSG_SYSTEM" then
+			PEChatLineNotFound(text)
+			return
+		end
+		PEChatLineEcho(event, text, name, (select(10, ...)))
+	end)
+end
+
+-- "No player named 'Bob' is currently playing.": a whisper to Bob will not come back, the next line may go now
+local peNotFoundPatterns
+function PEChatLineNotFound(text)
+	local entry = peChatWaiting
+	if not entry or entry.chatType ~= "WHISPER" or type(text) ~= "string" or IsSecret(text) then
+		return
+	end
+	if not peNotFoundPatterns then
+		peNotFoundPatterns = {}
+		for _, t in ipairs({ ERR_CHAT_PLAYER_NOT_FOUND_S or "No player named '%s' is currently playing.",
+			ERR_BAD_PLAYER_NAME_S or "Cannot find player '%s'." }) do
+			if type(t) == "string" and string.find(t, "%s", 1, true) then
+				local p = string.gsub(t, "([%(%)%.%[%]%+%-%*%?%^%$])", "%%%1")
+				peNotFoundPatterns[#peNotFoundPatterns + 1] = "^" .. string.gsub(p, "%%s", "(.+)") .. "$"
 			end
 		end
-		C_Timer.After(PE_CHAT_LINE_INTERVAL, onTick)
-	elseif peChatBurstUsed > 0 then
-		ScheduleBurstReset()
 	end
+	for _, pat in ipairs(peNotFoundPatterns) do
+		local who = string.match(text, pat)
+		if who and ChatNameKey(who) == ChatNameKey(entry.target) then
+			ChatLineDone()
+			return
+		end
+	end
+end
+
+-- Is this party, raid or guild line ours? By who sent it (GUID) when the event says, else by name. On WoW Forever
+-- UnitName("player") gives only the first name ("Owen" for "Owen Effin"), so the full name is checked too:
+-- before 15.1.6 our own party lines were not recognised, and every one held the chat queue for 2 seconds.
+local function IsOwnLine(name, guid)
+	if type(guid) == "string" and guid ~= "" and not IsSecret(guid) and UnitGUID then
+		local mine = UnitGUID("player")
+		if type(mine) == "string" and mine ~= "" then
+			return guid == mine
+		end
+	end
+	if PEIsMyName then
+		return PEIsMyName(name)
+	end
+	local me = ChatNameKey(UnitName and UnitName("player"))
+	return me == nil or ChatNameKey(name) == me
+end
+
+-- A chat line of ours came back to us (event, its text, who: the player it was whispered to, or us, and the
+-- sender's GUID when known)
+function PEChatLineEcho(event, text, name, guid)
+	local entry = peChatWaiting
+	if not entry or not PE_CHAT_ECHO_EVENTS[entry.chatType][event] then
+		return
+	end
+	local who = ChatNameKey(name)
+	if who then
+		if event == "CHAT_MSG_WHISPER_INFORM" then
+			-- "To Bob: ...": who it went to
+			if who ~= ChatNameKey(entry.target) then
+				return
+			end
+		else
+			-- someone else talking in party or guild is not our line
+			if not IsOwnLine(name, guid) then
+				return
+			end
+		end
+	end
+	ChatLineDone()
+end
+
+-- Sends one chat line through the queue (see above): right away when nothing is waiting, else after the lines
+-- before it. Lines that are never held back are sent right away.
+function PEQueueChatMessage(text, chatType, language, target)
+	if type(text) ~= "string" or text == "" then
+		return
+	end
+	if not PE_CHAT_ECHO_EVENTS[chatType] then
+		return PESendChatMessage(text, chatType, language, target)
+	end
+	table.insert(peChatQueue, { text = text, chatType = chatType, language = language, target = target })
+	DrainChatQueue()
 end
 
 -- Enqueues a list of chat lines and dispatches them through the paced FIFO queue.
@@ -201,7 +376,7 @@ function PESendChatLines(lines, chatType, target)
 	end
 	for _, line in ipairs(lines) do
 		if type(line) == "string" and line ~= "" then
-			table.insert(peChatQueue, { text = line, chatType = chatType, target = target })
+			table.insert(peChatQueue, { text = line, chatType = chatType, target = target, paced = true })
 		end
 	end
 	if #peChatQueue > 0 then
@@ -240,6 +415,35 @@ function PEGetEnchantLink(enchantID, fallbackText)
 		end
 	end
 	return fallbackText or (info and info.name) or tostring(enchantID or "")
+end
+
+-- A recipe's profession link, made by the game when it is asked for: the yellow
+-- "[Enchanting: Enchant Chest - Inferior Stamina]" or "[Tailoring: Bolt of Linen Cloth]" link. When the game has
+-- no recipe link for it, its spell link instead. Chat drops links an addon writes itself, so this is never put
+-- together by hand. nil when the game gives neither.
+function PEGetRecipeLink(spellID)
+	spellID = tonumber(spellID)
+	if not spellID then
+		return nil
+	end
+	local function ask(getLink)
+		if type(getLink) ~= "function" then
+			return nil
+		end
+		local ok, link = pcall(getLink, spellID)
+		if ok and type(link) == "string" and not IsSecret(link) and string.find(link, "|H", 1, true) then
+			return link
+		end
+		return nil
+	end
+	return ask(C_TradeSkillUI and C_TradeSkillUI.GetRecipeLink) or ask(GetSpellLink)
+		or ask(C_Spell and C_Spell.GetSpellLink)
+end
+
+-- The same for an enchant of CombinedEnchants
+function PEGetEnchantRecipeLink(enchantID)
+	local info = CombinedEnchants and CombinedEnchants[enchantID]
+	return PEGetRecipeLink(info and info.spell_id)
 end
 
 -- Formats one or more { header = "...", items = { ... } } sections, sorting
